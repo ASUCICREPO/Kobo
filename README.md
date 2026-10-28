@@ -1,295 +1,141 @@
-# [INSERT_PROJECT_NAME]
+# Kobo: knowledge retrieval for the AI form builder (Phase 1)
 
-[INSERT_PROJECT_DESCRIPTION - 2-3 sentences describing what the project does, who it's for, and the key problem it solves]
+A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
----
+Phase 1 runs as local TypeScript scripts with AWS SSO credentials. There is no API, admin UI or authentication yet (Phase 2). See `docs/phase1-retrieval.md` for the design.
 
-> **🚀 New to this template?** Start with the [GETTING_STARTED.md](./GETTING_STARTED.md) guide for setup instructions and best practices.
+## What the knowledge base contains
 
----
+- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned.
+- **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
 
-## Disclaimers
+The source documents belong to Kobo and are **not in this repository**. The knowledge base already exists in the Kobo sandbox account, so you do not need them to run queries.
 
-Customers are responsible for making their own independent assessment of the information in this document. This document:
+## Input and output
 
-(a) is for informational purposes only,
+**Input** (one request):
 
-(b) references AWS product offerings and practices, which are subject to change without notice,
+| Field | Meaning |
+|---|---|
+| `query` | The question or topic text. Must not be empty. |
+| `enabledSectors` | Optional. Omitted means all sectors. An empty list means system guidance only. A list such as `["wash"]` means just those sectors. |
+| `maxResults` | Optional. Default 6, hard cap 30. |
 
-(c) does not create any commitments or assurances from AWS and its affiliates, suppliers or licensors. AWS products or services are provided "as is" without warranties, representations, or conditions of any kind, whether express or implied. The responsibilities and liabilities of AWS to its customers are controlled by AWS agreements, and this document is not part of, nor does it modify, any agreement between AWS and its customers, and
+**Output:** an object with a `results` array, sorted from most to least relevant:
 
-(d) is not to be considered a recommendation or viewpoint of AWS.
-
-Additionally, you are solely responsible for testing, security and optimizing all code and assets on GitHub repo, and all such code and assets should be considered:
-
-(a) as-is and without warranties or representations of any kind,
-
-(b) not suitable for production environments, or on production or other critical data, and
-
-(c) to include shortcuts in order to support rapid prototyping such as, but not limited to, relaxed authentication and authorization and a lack of strict adherence to security best practices.
-
-All work produced is open source. More information can be found in the GitHub repo.
-
----
-
-## Visual Demo
-
-![User Interface Demo](./docs/media/user-interface.gif)
-
-> **[PLACEHOLDER]** Please provide a GIF or screenshot of the application interface and save it as `docs/media/user-interface.gif`
-
----
-
-## Table of Contents
-
-| Index                                               | Description                                              |
-| :-------------------------------------------------- | :------------------------------------------------------- |
-| [**Getting Started Guide**](./GETTING_STARTED.md)  | **Setup instructions and best practices for this template** |
-| [High Level Architecture](#high-level-architecture) | High level overview illustrating component interactions  |
-| [Deployment Guide](#deployment-guide)               | How to deploy the project                                |
-| [User Guide](#user-guide)                           | End-user instructions and walkthrough                    |
-| [API Documentation](#api-documentation)             | Documentation on the APIs the project uses               |
-| [Directories](#directories)                         | General project directory structure                      |
-| [Modification Guide](#modification-guide)           | Guide for developers extending the project               |
-| [Troubleshooting](#troubleshooting)                 | Common issues and solutions                              |
-| [Removing Commit History](#removing-commit-history) | Steps to clean commit history when using as a template   |
-| [Credits](#credits)                                 | Contributors and acknowledgments                         |
-| [License](#license)                                 | License information                                      |
-
----
-
-## High Level Architecture
-
-[INSERT_ARCHITECTURE_OVERVIEW - Brief paragraph explaining the architecture, how components interact, and the overall system design]
-
-![Architecture Diagram](./docs/media/architecture.png)
-
-> **[PLACEHOLDER]** Please create and provide an architecture diagram showing:
-> - All major components/services
-> - Data flow between components
-> - User interaction points
-> - External services/APIs
-> 
-> Save the diagram as `docs/media/architecture.png` (or .jpeg/.jpg)
-
-For a detailed explanation of the architecture and architectural decisions, see the [Architecture Deep Dive](./docs/architectureDeepDive.md).
-
----
-
-## AI-DLC Development Workflow
-
-This project was built using **AI-DLC (AI Development Lifecycle)**, a structured workflow that guides AI through requirements → design → implementation → testing.
-
-**For developers working on this project:**
-- See [AI-DLC Documentation](./ai_dlc_files.md) for complete details on:
-  - How to use AI-DLC for new features
-  - Writing effective prompts
-  - Understanding generated documentation in `aidlc-docs/`
-  - Adding custom development rules
-
-**Quick Start:**
-```
-using AI-DLC: [describe your feature or change]
+```json
+{
+  "results": [
+    {
+      "id": "jmp-core-questions-household-surveys-2018:0004",
+      "text": "### W1. Main drinking water source ... (the full passage, with question wording, response options and skip logic)",
+      "folder": "sector",
+      "sector": "wash",
+      "docType": "questionnaire",
+      "source": "JMP Core Questions for Household Surveys 2018",
+      "heading": "W1. Main drinking water source",
+      "score": 0.61
+    }
+  ]
+}
 ```
 
-> **Note**: Remove this section before production deployment.
+| Field | Meaning |
+|---|---|
+| `id` | Stable passage ID: file ID plus a zero-padded position, for example `jmp-service-ladders:0015`. |
+| `text` | The passage itself. Response options, codes and skip logic stay inside it as a markdown table. |
+| `folder` | `system` (always-on guidance) or `sector`. |
+| `sector` | `system` or the sector name, for example `wash`. |
+| `docType` | `questionnaire` or `guidance`. |
+| `source` | Readable title of the source document. |
+| `heading` | The section the passage comes from. |
+| `score` | Similarity to the query, from 0 to 1. Higher is better. |
 
----
+## How results are ranked
 
-## Deployment Guide
+1. **Chunking (at ingestion).** Each document is split at markdown headings. Pieces over 2,000 characters are split at natural boundaries (blank line, line break, sentence end) with 200 characters of overlap, and pieces under 200 characters are merged into a neighbour. A heading is never stored alone.
+2. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
+3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance.
+4. **Score.** Similarity = 1 − cosine distance.
+5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules.
+6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
+7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the 2 system passages are kept.
 
-For complete deployment instructions, see the [Deployment Guide](./docs/deploymentGuide.md).
+Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not part of Phase 1.
 
-**Quick Start:**
-1. [INSERT_QUICK_START_STEP_1]
-2. [INSERT_QUICK_START_STEP_2]
-3. [INSERT_QUICK_START_STEP_3]
+## Prerequisites
 
----
+- Node.js 18 or later and npm
+- AWS CLI v2 with SSO access to the Kobo sandbox account (ask Advait for the account details)
+- Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
 
-## User Guide
+## Setup
 
-For detailed usage instructions with screenshots, see the [User Guide](./docs/userGuide.md).
-
----
-
-## API Documentation
-
-For complete API reference, see the [API Documentation](./docs/APIDoc.md).
-
----
-
-## Modification Guide
-
-For developers looking to extend or modify this project, see the [Modification Guide](./docs/modificationGuide.md).
-
----
-
-## Directories
-
-```
-├── backend/
-│   ├── bin/
-│   │   └── backend.ts
-│   ├── lambda/
-│   │   └── [INSERT_LAMBDA_FUNCTIONS]
-│   ├── lib/
-│   │   └── backend-stack.ts
-│   ├── agent/
-│   │   └── [INSERT_AGENT_FILES]
-│   ├── cdk.json
-│   ├── package.json
-│   └── tsconfig.json
-├── frontend/
-│   ├── app/
-│   │   ├── layout.tsx
-│   │   ├── page.tsx
-│   │   └── globals.css
-│   ├── public/
-│   └── package.json
-├── docs/
-│   ├── architectureDeepDive.md
-│   ├── deploymentGuide.md
-│   ├── userGuide.md
-│   ├── APIDoc.md
-│   ├── modificationGuide.md
-│   └── media/
-│       ├── architecture.png
-│       └── user-interface.gif
-├── LICENSE
-└── README.md
+```powershell
+git clone https://github.com/ASUCICREPO/Kobo.git
+cd Kobo\backend
+npm install
+aws configure sso --profile kobo
+aws sso login --profile kobo
 ```
 
-### Directory Explanations:
+Set these in every new terminal (they are per terminal):
 
-1. **backend/** - Contains all backend infrastructure and serverless functions
-   - `bin/` - CDK app entry point
-   - `lambda/` - AWS Lambda function handlers
-   - `lib/` - CDK stack definitions
-   - `agent/` - [INSERT_AGENT_DESCRIPTION]
+```powershell
+$env:AWS_PROFILE = "kobo"
+$env:AWS_REGION = "us-west-2"
+$env:KOBO_RAG_BUCKET = "<bucket-name>"   # ask Advait
+```
 
-2. **frontend/** - Next.js frontend application
-   - `app/` - Next.js App Router pages and layouts
-   - `public/` - Static assets
+## Ask a question
 
-3. **docs/** - Project documentation
-   - `media/` - Images, diagrams, and GIFs for documentation
+```powershell
+npx ts-node src/query.ts "how do I ask about the main source of drinking water"
+```
 
----
+Options: `--sectors wash` (only that sector), `--sectors none` or `--system-only` (system guidance only), `--max N` (default 6, maximum 30).
+
+Each result has the fields described above. Query text is never logged.
+
+To see just the ranking:
+
+```powershell
+(npx ts-node src/query.ts "your question" 2>$null | Out-String | ConvertFrom-Json).results | Select-Object score, source, heading | Format-Table -AutoSize
+```
+
+## Run a batch of questions (review step)
+
+1. Make a CSV with this header (only `query` is required; leave the rest blank):
+   `query,enabledSectors,expectedSource,marker,type,maxResults`
+   - `enabledSectors`: blank = all sectors, `wash` = that sector only
+   - `expectedSource` and `marker`: optional, used to score whether the expected document and question ID came back
+   - `maxResults`: blank uses the default of 6
+2. Run:
+
+```powershell
+$env:KOBO_RAG_EVAL_INPUT = "$PWD\my-questions.csv"
+npx ts-node src/review.ts
+```
+
+3. Open `backend\output\evaluation-output.csv` in Excel (summary) and `evaluation-output.json` (complete results). Each run overwrites these two files, so rename them first if you want to keep them.
+
+## Rebuilding the knowledge base (only if you have Kobo's files)
+
+Needs the source markdown in `data/` and a `backend/manifest.csv` with columns `file,folder,sector,type,source`. Both are gitignored. Then:
+
+```powershell
+npx ts-node src/ingest.ts
+```
+
+Re-running overwrites records by ID. Use a different `KOBO_RAG_BUCKET` so you do not touch the shared knowledge base.
 
 ## Troubleshooting
 
-### MCP Servers Not Connecting
+- **"AWS_REGION must be set":** set the environment variables above in this terminal.
+- **Expired token or access denied:** run `aws sso login --profile kobo` again.
+- **Edits to a `.ts` file seem ignored:** delete stray compiled files with `Get-ChildItem src -Recurse -Include *.js,*.d.ts | Remove-Item`.
+- **Odd characters (`ΓÇö`) in the console:** a PowerShell display issue. The files themselves are UTF-8.
 
-**Issue**: MCP servers show "Disconnected" status in Kiro
+## Not in this repository
 
-**Solutions**:
-1. Verify `uv` and `uvx` are installed: `uvx --version`
-2. Check AWS credentials: `aws sts get-caller-identity`
-3. Update AWS profile in `.kiro/settings/mcp.json`
-4. Restart Kiro or reconnect servers from MCP Server view
-
-### Spec Generation Fails
-
-**Issue**: Kiro fails to create specification documents
-
-**Solutions**:
-1. Ensure you're in **Autopilot mode** (required for subagent delegation)
-2. Verify scope documents are readable and well-formatted
-3. Check that `.kiro/agents/cic-project-specs.md` exists
-4. Try with a simpler project description first
-
-### Subagent Not Delegating
-
-**Issue**: Kiro implements code directly instead of delegating to subagents
-
-**Solutions**:
-1. Confirm you're in **Autopilot mode**
-2. Use clear domain keywords (backend, frontend, deploy, security)
-3. Explicitly request: "Use cic-backend agent to implement this"
-4. Check `.kiro/steering/main-agent-orchestration.md` is present
-
-### CDK Deployment Fails
-
-**Issue**: `cdk deploy` fails with errors
-
-**Solutions**:
-1. Run `cdk synth` first to check for issues
-2. Verify AWS credentials: `aws sts get-caller-identity`
-3. Check cdk-nag findings and address or suppress them
-4. Ensure CDK is bootstrapped: `cdk bootstrap`
-5. Review CloudFormation events in AWS Console
-
-### Amplify Build Fails
-
-**Issue**: Amplify build fails after deployment
-
-**Solutions**:
-1. Check `AMPLIFY_MONOREPO_APP_ROOT` is set to `frontend`
-2. Verify `buildSpec` in CDK matches your project structure
-3. Check Amplify build logs in AWS Console
-4. Ensure Next.js version is 12-15 (not 16+)
-5. Verify environment variables are set on the branch
-
-### Frontend Can't Connect to Backend
-
-**Issue**: Frontend shows CORS errors or can't reach API
-
-**Solutions**:
-1. Verify API URL in frontend environment variables
-2. Check CORS configuration in Lambda Function URL or API Gateway
-3. Ensure Amplify app URL is in backend CORS allowed origins
-4. Test API endpoint directly with curl or Postman
-
-### Security Scan Failures
-
-**Issue**: cdk-nag or security scans report violations
-
-**Solutions**:
-1. Review findings and fix resource configurations
-2. Add suppressions with ADR-format reasons if intentional
-3. Consult `.kiro/steering/security/` files for guidance
-4. Use `cic-security` agent to review and fix issues
-
-### Need More Help?
-
-- **Kiro Documentation**: Check `.kiro/README.md` for MCP and Power setup
-- **Steering Files**: Review `.kiro/steering/` for domain-specific guidance
-- **AWS Documentation**: Use AWS documentation MCP server for latest info
-- **GitHub Issues**: File issues in this repository for template problems
-
----
-
-## Removing Commit History
-
-When using this as a template for a new repo, you can strip the entire commit history to start fresh with a single initial commit:
-
-```bash
-git checkout --orphan fresh-start
-git add -A
-git commit -m "Initial commit"
-git remote add new-origin https://github.com/REPO_OWNER/REPO_NAME.git
-git branch -D main
-git branch -m main
-git push origin main --force
-```
-
-> **Warning:** `--force` rewrites the remote branch history. Only do this on a repo you own and before collaborators have cloned it.
-
----
-
-## Credits
-
-This application was developed by:
-
-- <a href="[INSERT_LINKEDIN_URL]" target="_blank">[INSERT_CONTRIBUTOR_NAME_1]</a>
-- <a href="[INSERT_LINKEDIN_URL]" target="_blank">[INSERT_CONTRIBUTOR_NAME_2]</a>
-- <a href="[INSERT_LINKEDIN_URL]" target="_blank">[INSERT_CONTRIBUTOR_NAME_3]</a>
-
-[INSERT_ADDITIONAL_ACKNOWLEDGMENTS - Teams, supporters, or organizations to acknowledge]
-
----
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](./LICENSE) file for details.
+Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the tests. Ask Advait for access.
