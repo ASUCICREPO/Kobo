@@ -66,7 +66,7 @@ Because the ranking is purely by embedding similarity, a bare keyword or a parap
 ## Prerequisites
 
 - Node.js 18 or later and npm
-- AWS CLI v2 with SSO access to the Kobo sandbox account (ask Advait for the account details)
+- AWS CLI v2 with SSO access to the Kobo sandbox account 
 - Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
 
 ## Setup
@@ -84,7 +84,7 @@ Set these in every new terminal (they are per terminal):
 ```powershell
 $env:AWS_PROFILE = "kobo"
 $env:AWS_REGION = "us-west-2"
-$env:KOBO_RAG_BUCKET = "<bucket-name>"   # ask Advait
+$env:KOBO_RAG_BUCKET = "<bucket-name>"   
 ```
 
 ## Ask a question
