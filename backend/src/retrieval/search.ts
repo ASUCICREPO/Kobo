@@ -1,0 +1,215 @@
+/**
+ * Two-search + scoring stage of the Retrieval Path (Phase 1).
+ *
+ * This module is the second stage of the Retrieval Path (see the design doc,
+ * Retrieval Path > "Two Searches" and "Score (Distance -> Similarity)"
+ * sections). It consumes the already-resolved input produced by
+ * {@link ResolvedRetrievalInput} (query, sector scope, effective maxResults)
+ * and performs the vector searches, returning intermediate scored chunks for
+ * the downstream merge/threshold/order/cap stage (task 13) to consume.
+ *
+ * What it does:
+ *
+ *  1. Embeds the query once via the configured {@link EmbeddingProvider}. The
+ *     SAME configured provider is used by ingestion and retrieval
+ *     (Requirement 2.3). A failure surfaces as a clear error (Requirement
+ *     2.4). The query text is NEVER logged or embedded in any error message
+ *     (privacy rule — Requirement 3.9).
+ *  2. Runs the SYSTEM search, filtered to `folder = system`, with
+ *     `topK = systemSearchTopK` (never below `minSystemResults`). It runs
+ *     unconditionally and independently of the sector search, so the
+ *     System_Tier is always searched (Requirements 3.1, 3.2, 3.3).
+ *  3. Runs the SECTOR search, filtered to `folder = sector` (plus
+ *     `sector IN enabledSectors` when the scope is `restricted`), with
+ *     `topK = effectiveMaxResults`. It is SKIPPED when the enabled sectors
+ *     resolve to empty (the `system-only` scope), yielding a system-only
+ *     result set (Requirements 3.3, 3.4, 3.5).
+ *  4. Converts each returned raw distance to a similarity so that higher
+ *     always means more relevant, before any comparison downstream: cosine =>
+ *     `1 - distance`; euclidean => a monotonically decreasing transform
+ *     (`1 / (1 + distance)`) (Score section of the design doc).
+ *
+ * Each returned {@link ScoredChunk} preserves whether it came from the system
+ * or the sector search (via `folder`) so the merge stage can reserve the
+ * system floor (`minSystemResults`) before applying the threshold and cap.
+ */
+
+import type { Config } from '../config/config';
+import type { EmbeddingProvider } from '../embedding/embedding-provider';
+import type {
+  VectorStore,
+  VectorQueryFilter,
+  VectorQueryResult,
+} from '../vectorstore/vector-store';
+import type { KnowledgeRecordMetadata } from '../types';
+import type { ResolvedRetrievalInput } from './input-resolution';
+
+/**
+ * An intermediate scored chunk produced by the two-search stage, carrying the
+ * similarity `score` (higher is better — already converted from the raw
+ * distance) and the full record metadata. `folder` distinguishes a chunk from
+ * the system search (`'system'`) from one from the sector search (`'sector'`)
+ * so the downstream merge/floor stage can reserve the System_Tier floor before
+ * thresholding and capping.
+ */
+export interface ScoredChunk {
+  /** The chunk id. */
+  id: string;
+  /** Similarity (higher is better), converted from the raw distance. */
+  score: number;
+  /**
+   * Which search produced this chunk: `'system'` from the system search,
+   * `'sector'` from the sector search. Mirrors `metadata.folder`, surfaced at
+   * the top level so the merge stage does not have to reach into metadata.
+   */
+  folder: 'system' | 'sector';
+  /** The full record metadata returned by the vector store. */
+  metadata: KnowledgeRecordMetadata;
+}
+
+/** The two result pools returned by {@link runSearches}. */
+export interface SearchResults {
+  /**
+   * Chunks from the SYSTEM search (`folder = system`). Always populated by a
+   * search that runs independently of the sector search.
+   */
+  system: ScoredChunk[];
+  /**
+   * Chunks from the SECTOR search (`folder = sector`). Empty when the sector
+   * search was skipped (the `system-only` scope).
+   */
+  sector: ScoredChunk[];
+}
+
+/**
+ * Run the two searches and score their results.
+ *
+ * Embeds the query once (clear error on failure, query text never logged),
+ * runs the system search unconditionally, runs the sector search unless the
+ * scope is `system-only`, and converts every raw distance to a similarity.
+ *
+ * The caller is expected to pass the already-resolved input (from
+ * {@link resolveRetrievalInput}); this stage never re-resolves or re-validates.
+ */
+export async function runSearches(
+  resolved: ResolvedRetrievalInput,
+  embeddingProvider: EmbeddingProvider,
+  vectorStore: VectorStore,
+  config: Config,
+): Promise<SearchResults> {
+  // 1. Embed the query once. Any failure surfaces as a clear error whose
+  //    message never contains the query text (Requirements 2.4, 3.9).
+  const vector = await embedQuery(resolved.query, embeddingProvider);
+
+  // 2. System search: always runs, independently of the sector search, with
+  //    topK = systemSearchTopK, never below minSystemResults (Req 3.1, 3.2).
+  const systemTopK = Math.max(config.systemSearchTopK, config.minSystemResults);
+  const systemRaw = await vectorStore.query({
+    vector,
+    filter: { folder: 'system' },
+    topK: systemTopK,
+  });
+
+  // 3. Sector search: skipped entirely for the system-only scope (enabled
+  //    sectors resolved to empty), otherwise filtered to folder = sector and,
+  //    for the restricted scope, to sector IN enabledSectors. topK is the
+  //    effective maxResults (Requirements 3.3, 3.4, 3.5).
+  const sectorFilter = buildSectorFilter(resolved);
+  const sectorRaw =
+    sectorFilter === null
+      ? []
+      : await vectorStore.query({
+          vector,
+          filter: sectorFilter,
+          topK: resolved.effectiveMaxResults,
+        });
+
+  // 4. Convert each raw distance to a similarity so higher means more relevant.
+  return {
+    system: systemRaw.map((r) => toScoredChunk(r, 'system', config.distanceMetric)),
+    sector: sectorRaw.map((r) => toScoredChunk(r, 'sector', config.distanceMetric)),
+  };
+}
+
+/**
+ * Embed the query via the configured provider. Wraps any embedding failure in
+ * a clear, descriptive error. The error message deliberately omits the query
+ * text so the sensitive query never leaks into logs or error output
+ * (Requirements 2.4, 3.9).
+ */
+async function embedQuery(
+  query: string,
+  embeddingProvider: EmbeddingProvider,
+): Promise<number[]> {
+  try {
+    return await embeddingProvider.embed(query);
+  } catch (cause) {
+    // Never include `query` in the message — honor the privacy rule.
+    throw new Error(
+      `Failed to embed the retrieval query with embedding model ` +
+        `"${embeddingProvider.modelId}". The query could not be converted to ` +
+        `a vector, so no search was performed.`,
+      { cause },
+    );
+  }
+}
+
+/**
+ * Build the sector-search filter from the resolved sector scope, or `null`
+ * when the sector search must be skipped:
+ *
+ * - `system-only` => `null` (no sector search at all).
+ * - `all`         => `{ folder: 'sector' }` (every sector; no `$in`).
+ * - `restricted`  => `{ folder: 'sector', sector: { $in: sectors } }`.
+ */
+function buildSectorFilter(resolved: ResolvedRetrievalInput): VectorQueryFilter | null {
+  const scope = resolved.sectorScope;
+  switch (scope.kind) {
+    case 'system-only':
+      return null;
+    case 'all':
+      return { folder: 'sector' };
+    case 'restricted':
+      return { folder: 'sector', sector: { $in: scope.sectors } };
+  }
+}
+
+/**
+ * Convert a raw {@link VectorQueryResult} into a {@link ScoredChunk}, turning
+ * the store's distance into a similarity via {@link distanceToSimilarity}.
+ */
+function toScoredChunk(
+  result: VectorQueryResult,
+  folder: 'system' | 'sector',
+  distanceMetric: Config['distanceMetric'],
+): ScoredChunk {
+  return {
+    id: result.id,
+    score: distanceToSimilarity(result.distance, distanceMetric),
+    folder,
+    metadata: result.metadata,
+  };
+}
+
+/**
+ * Convert a raw distance from the vector store into a similarity where higher
+ * always means more relevant, so results can be thresholded and ordered
+ * consistently downstream:
+ *
+ * - `cosine`:    `similarity = 1 - distance` (cosine distance in `[0, 2]` maps
+ *                to similarity in `[-1, 1]`, higher = more similar).
+ * - `euclidean`: `similarity = 1 / (1 + distance)`, a monotonically decreasing
+ *                transform of a non-negative distance (distance `0` => `1`,
+ *                larger distances => smaller positive similarities), chosen so
+ *                higher always means more relevant.
+ */
+export function distanceToSimilarity(
+  distance: number,
+  distanceMetric: Config['distanceMetric'],
+): number {
+  if (distanceMetric === 'euclidean') {
+    return 1 / (1 + distance);
+  }
+  // cosine
+  return 1 - distance;
+}
