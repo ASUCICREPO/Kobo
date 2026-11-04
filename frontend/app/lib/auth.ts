@@ -23,10 +23,7 @@ export async function signIn(email: string, password: string): Promise<string> {
     body: JSON.stringify({
       AuthFlow: 'USER_PASSWORD_AUTH',
       ClientId: COGNITO_CLIENT_ID,
-      AuthParameters: {
-        USERNAME: email,
-        PASSWORD: password,
-      },
+      AuthParameters: { USERNAME: email, PASSWORD: password },
     }),
   });
 
@@ -35,23 +32,22 @@ export async function signIn(email: string, password: string): Promise<string> {
     throw new Error(err.message ?? 'Authentication failed');
   }
 
-  const data = await response.json();
+  const data   = await response.json();
   const result = data.AuthenticationResult;
+  if (!result) throw new Error('Unexpected authentication response');
 
-  if (!result) {
-    throw new Error('Unexpected authentication response');
-  }
-
-  // Store tokens
-  localStorage.setItem(STORAGE_KEYS.idToken,     result.IdToken);
-  localStorage.setItem(STORAGE_KEYS.accessToken, result.AccessToken);
+  localStorage.setItem(STORAGE_KEYS.idToken,      result.IdToken);
+  localStorage.setItem(STORAGE_KEYS.accessToken,  result.AccessToken);
   localStorage.setItem(STORAGE_KEYS.refreshToken, result.RefreshToken);
   localStorage.setItem(STORAGE_KEYS.email, email);
 
   return result.IdToken as string;
 }
 
-/** Initiates forgot password flow. */
+/**
+ * Step 1 of password reset — Cognito sends a 6-digit verification code
+ * to the user's email. Call this from the Forgot Password page.
+ */
 export async function forgotPassword(email: string): Promise<void> {
   const endpoint = `https://cognito-idp.${getRegion()}.amazonaws.com/`;
 
@@ -61,15 +57,43 @@ export async function forgotPassword(email: string): Promise<void> {
       'Content-Type': 'application/x-amz-json-1.1',
       'X-Amz-Target': 'AWSCognitoIdentityProviderService.ForgotPassword',
     },
+    body: JSON.stringify({ ClientId: COGNITO_CLIENT_ID, Username: email }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.message ?? 'Failed to send verification code');
+  }
+}
+
+/**
+ * Step 2 of password reset — verifies the 6-digit code and sets the
+ * new password. Call this from the Verify page.
+ */
+export async function confirmForgotPassword(
+  email: string,
+  confirmationCode: string,
+  newPassword: string,
+): Promise<void> {
+  const endpoint = `https://cognito-idp.${getRegion()}.amazonaws.com/`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-amz-json-1.1',
+      'X-Amz-Target': 'AWSCognitoIdentityProviderService.ConfirmForgotPassword',
+    },
     body: JSON.stringify({
-      ClientId: COGNITO_CLIENT_ID,
-      Username: email,
+      ClientId:         COGNITO_CLIENT_ID,
+      Username:         email,
+      ConfirmationCode: confirmationCode,
+      Password:         newPassword,
     }),
   });
 
   if (!response.ok) {
     const err = await response.json();
-    throw new Error(err.message ?? 'Failed to send reset email');
+    throw new Error(err.message ?? 'Failed to reset password');
   }
 }
 

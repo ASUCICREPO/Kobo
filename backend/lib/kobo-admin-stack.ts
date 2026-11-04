@@ -53,6 +53,9 @@ export class KoboAdminStack extends cdk.Stack {
         userSrp: true,
       },
       generateSecret: false,
+      // Prevent user enumeration: Cognito returns a generic success response
+      // even when the email is not registered, so attackers cannot probe the user list.
+      preventUserExistenceErrors: true,
     });
 
     // ── S3 — Document storage ───────────────────────────────────────────
