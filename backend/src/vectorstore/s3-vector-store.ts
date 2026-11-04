@@ -61,6 +61,10 @@ export const FILTERABLE_METADATA_KEYS = [
   'docType',
   'id',
   'source',
+  'setting',
+  'programme',
+  'topics',
+  'year',
 ] as const;
 
 /**
@@ -311,6 +315,9 @@ export function toS3VectorsFilter(
   }
   if (filter.sector !== undefined) {
     conditions.push({ sector: { $in: filter.sector.$in } });
+  }
+  if (filter.setting !== undefined) {
+    conditions.push({ setting: { $in: filter.setting.$in } });
   }
 
   if (conditions.length === 0) {

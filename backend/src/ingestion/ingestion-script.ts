@@ -228,6 +228,10 @@ export class IngestionScript {
           // subfolder placement, carried as metadata only (Requirement 6.8).
           docType: row.type,
           source: row.source,
+          setting: row.setting,
+          programme: row.programme,
+          topics: row.topics,
+          year: row.year,
           text: chunk.text,
           heading: chunk.heading,
         },

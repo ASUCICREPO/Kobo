@@ -1,0 +1,74 @@
+import json
+import boto3
+import os
+from decimal import Decimal
+from boto3.dynamodb.conditions import Attr
+
+dynamodb = boto3.resource('dynamodb')
+
+
+class DecimalEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, Decimal):
+            return int(obj) if obj % 1 == 0 else float(obj)
+        return super().default(obj)
+
+
+def create_response(status_code: int, body: dict) -> dict:
+    return {
+        'statusCode': status_code,
+        'headers': {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+            'Access-Control-Allow-Methods': 'GET,OPTIONS',
+        },
+        'body': json.dumps(body, cls=DecimalEncoder),
+    }
+
+
+def lambda_handler(event, context):
+    try:
+        table_name = os.environ.get('SYNC_JOBS_TABLE')
+        if not table_name:
+            raise ValueError('SYNC_JOBS_TABLE environment variable not set')
+
+        table = dynamodb.Table(table_name)
+        params = event.get('queryStringParameters') or {}
+        job_id = params.get('jobId')
+
+        if job_id:
+            # ── Specific job status ──────────────────────────────────────
+            response = table.get_item(Key={'jobId': job_id})
+            item = response.get('Item')
+            if not item:
+                return create_response(404, {'error': f'Sync job {job_id} not found'})
+
+            return create_response(200, {
+                'jobId':          item['jobId'],
+                'status':         item.get('status'),
+                'filesTotal':     item.get('filesTotal', 0),
+                'filesProcessed': item.get('filesProcessed', 0),
+                'createdAt':      item.get('createdAt'),
+                'completedAt':    item.get('completedAt'),
+                'errorMessage':   item.get('errorMessage'),
+            })
+
+        else:
+            # ── No jobId → return latest completed sync ──────────────────
+            scan = table.scan(
+                FilterExpression=Attr('status').eq('COMPLETED'),
+                ProjectionExpression='jobId, completedAt, filesTotal, filesProcessed',
+            )
+            items = scan.get('Items', [])
+            if not items:
+                return create_response(200, {'lastSync': None})
+
+            items.sort(key=lambda x: x.get('completedAt', ''), reverse=True)
+            return create_response(200, {'lastSync': items[0]})
+
+    except ValueError as e:
+        return create_response(400, {'error': str(e)})
+    except Exception as e:
+        print(f'Error fetching sync status: {str(e)}')
+        return create_response(500, {'error': 'Internal server error'})

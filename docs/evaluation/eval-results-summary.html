@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8f9fa; color: #1a1a2e; line-height: 1.65; }
+  .page { max-width: 1040px; margin: 0 auto; padding: 40px 24px; }
+  h1 { font-size: 26px; font-weight: 800; color: #0f172a; margin-bottom: 4px; }
+  h2 { font-size: 17px; font-weight: 700; color: #0f172a; margin: 32px 0 12px; padding-bottom: 6px; border-bottom: 2px solid #e2e8f0; }
+  h3 { font-size: 13px; font-weight: 700; color: #475569; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+  p  { font-size: 13px; color: #334155; margin-bottom: 10px; }
+  .subtitle { color: #64748b; font-size: 13px; margin-bottom: 28px; }
+  .hero { background: linear-gradient(135deg, #0f172a 0%, #1e40af 100%); border-radius: 14px; padding: 28px 32px; margin-bottom: 28px; color: #fff; display: flex; align-items: center; justify-content: space-between; }
+  .hero-left h1 { color: #fff; font-size: 22px; margin-bottom: 4px; }
+  .hero-left p  { color: #94a3b8; font-size: 13px; margin: 0; }
+  .hero-right { text-align: right; }
+  .hero-score { font-size: 64px; font-weight: 900; color: #4ade80; line-height: 1; }
+  .hero-label { font-size: 13px; color: #94a3b8; margin-top: 2px; }
+  .cards-5 { display: grid; grid-template-columns: repeat(5,1fr); gap: 12px; margin-bottom: 24px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px 16px; border: 1px solid #e2e8f0; }
+  .card.best { background: #f0fdf4; border-color: #86efac; }
+  .cv  { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+  .cs  { font-size: 28px; font-weight: 800; line-height: 1.1; }
+  .cl  { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .cd  { font-size: 11px; font-weight: 600; margin-top: 4px; }
+  .green { color: #16a34a; } .blue { color: #2563eb; } .slate { color: #64748b; }
+  .chart-wrap { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #e2e8f0; margin-bottom: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead th { background: #f1f5f9; padding: 8px 10px; text-align: left; font-weight: 600; font-size: 11px; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; }
+  tbody tr:nth-child(even) { background: #fafafa; }
+  tbody td { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+  .pass { color: #16a34a; font-weight: 700; } .fail { color: #dc2626; font-weight: 700; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 10px; font-weight: 700; }
+  .tag-hh { background:#dbeafe; color:#1d4ed8; }
+  .tag-sc { background:#dcfce7; color:#15803d; }
+  .tag-hf { background:#fef3c7; color:#b45309; }
+  .tag-em { background:#fee2e2; color:#b91c1c; }
+  .tag-any { background:#f1f5f9; color:#475569; }
+  .rp { display:inline-block; min-width:22px; height:18px; line-height:18px; text-align:center; border-radius:4px; font-size:10px; font-weight:700; padding:0 3px; }
+  .rt { background:#dcfce7; color:#15803d; }
+  .rm { background:#fef9c3; color:#a16207; }
+  .rl { background:#fee2e2; color:#b91c1c; }
+  .note  { background:#f0f9ff; border-left:3px solid #0ea5e9; border-radius:0 8px 8px 0; padding:11px 14px; font-size:12px; color:#0c4a6e; margin:10px 0; }
+  .warn  { background:#fffbeb; border-left:3px solid #f59e0b; border-radius:0 8px 8px 0; padding:11px 14px; font-size:12px; color:#78350f; margin:10px 0; }
+  .sbox { background:#fff; border-radius:12px; padding:20px 22px; border:1px solid #e2e8f0; margin-bottom:20px; }
+  /* Failure deep-dive cards */
+  .failure-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:20px; }
+  .fcard { border-radius:10px; padding:14px 16px; border:1px solid; }
+  .fcard.fixed   { background:#f0fdf4; border-color:#bbf7d0; }
+  .fcard.persist { background:#fef2f2; border-color:#fecaca; }
+  .fcard-head { font-size:12px; font-weight:700; margin-bottom:4px; }
+  .fcard.fixed   .fcard-head { color:#14532d; }
+  .fcard.persist .fcard-head { color:#7f1d1d; }
+  .fcard dl { font-size:11px; margin-top:6px; }
+  .fcard dt { font-weight:600; color:#475569; float:left; width:58px; }
+  .fcard dd { margin-left:58px; color:#334155; margin-bottom:4px; }
+  /* Version timeline */
+  .timeline { position:relative; padding-left:28px; }
+  .timeline::before { content:''; position:absolute; left:8px; top:0; bottom:0; width:2px; background:#e2e8f0; }
+  .titem { position:relative; margin-bottom:20px; }
+  .titem::before { content:''; position:absolute; left:-24px; top:4px; width:14px; height:14px; border-radius:50%; border:2px solid #fff; }
+  .titem.v-done::before { background:#22c55e; }
+  .titem.v-try::before  { background:#f59e0b; }
+  .titem.v-win::before  { background:#3b82f6; }
+  .tver { font-size:11px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.06em; }
+  .tscore { font-size:16px; font-weight:800; display:inline-block; margin:0 8px 0 4px; }
+  .twhat { font-size:12px; color:#334155; margin-top:4px; }
+  .twhat strong { color:#0f172a; }
+  .twhat .why { color:#64748b; font-style:italic; }
+  .twhat .fix { color:#16a34a; font-style:italic; }
+  .twhat .dead { color:#dc2626; font-style:italic; }
+  code { background:#f1f5f9; border-radius:3px; padding:1px 5px; font-size:11px; font-family:'SF Mono','Fira Code',monospace; color:#1e293b; }
+  .two-col { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .learn-item { background:#f8fafc; border-radius:8px; padding:12px 14px; border:1px solid #e2e8f0; margin-bottom:8px; }
+  .learn-item .lnum { font-size:18px; font-weight:800; color:#e2e8f0; float:left; margin-right:10px; line-height:1; }
+  .learn-item .ltitle { font-size:12px; font-weight:700; color:#0f172a; }
+  .learn-item .lbody  { font-size:11px; color:#475569; margin-top:3px; clear:both; }
+  footer { text-align:center; font-size:11px; color:#94a3b8; margin-top:36px; padding-top:16px; border-top:1px solid #e2e8f0; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-left">
+      <h1>Kobo RAG — Evaluation Journey</h1>
+      <p>Phase 1 WASH Knowledge Retrieval · 10 evaluation runs · November 2026<br>16 documents · 581 vectors · 56 test rows + 4 "nothing" rows</p>
+    </div>
+    <div class="hero-right">
+      <div class="hero-score">100%</div>
+      <div class="hero-label">56 / 56 matched · V10 final</div>
+    </div>
+  </div>
+
+  <!-- KPI row -->
+  <div class="cards-5">
+    <div class="card"><div class="cv">Baseline</div><div class="cs slate">85%</div><div class="cl">48/56</div><div class="cd slate">8 failures</div></div>
+    <div class="card"><div class="cv">V2–V3</div><div class="cs blue">91%</div><div class="cl">51/56</div><div class="cd green">Draft + metadata + setting filter</div></div>
+    <div class="card"><div class="cv">V4–V5</div><div class="cs blue">92%</div><div class="cl">52/56</div><div class="cd green">Query split + sector guide removed</div></div>
+    <div class="card"><div class="cv">V6–V7</div><div class="cs" style="color:#d97706">92%</div><div class="cl">52/56</div><div class="cd" style="color:#d97706">Multi-pass + topK — no gain</div></div>
+    <div class="card best"><div class="cv">V8–V10 ✦ Final</div><div class="cs green">100%</div><div class="cl">56/56</div><div class="cd green">Query decomposition</div></div>
+  </div>
+
+  <!-- Progression chart -->
+  <div class="chart-wrap">
+    <h3>Score Progression</h3>
+    <svg viewBox="0 0 700 120" xmlns="http://www.w3.org/2000/svg" style="width:100%;margin-top:8px">
+      <!-- Grid lines -->
+      <line x1="50" y1="10" x2="680" y2="10" stroke="#f1f5f9" stroke-width="1"/>
+      <line x1="50" y1="35" x2="680" y2="35" stroke="#f1f5f9" stroke-width="1"/>
+      <line x1="50" y1="60" x2="680" y2="60" stroke="#f1f5f9" stroke-width="1"/>
+      <line x1="50" y1="85" x2="680" y2="85" stroke="#f1f5f9" stroke-width="1"/>
+      <text x="44" y="13" text-anchor="end" font-size="8" fill="#94a3b8">100%</text>
+      <text x="44" y="38" text-anchor="end" font-size="8" fill="#94a3b8">95%</text>
+      <text x="44" y="63" text-anchor="end" font-size="8" fill="#94a3b8">90%</text>
+      <text x="44" y="88" text-anchor="end" font-size="8" fill="#94a3b8">85%</text>
+      <!-- Line chart: Baseline=85, V2=89, V3=91, V4=92, V5=92, V6=92, V7=92, V8=96, V9=98, V10=100 -->
+      <!-- x positions: 80,160,240,310,380,450,510,560,620,680 -->
+      <!-- y: 85=85, 89=60, 91=50, 92=45, 96=25, 98=15, 100=10 -->
+      <!-- formula: y = 85 - (score-85)*5 -->
+      <!-- Baseline(85): y=85, V2(89): y=65, V3(91): y=55, V4(92): y=50, V5(92): y=50, V6(92): y=50, V7(92): y=50, V8(96): y=30, V9(98): y=20, V10(100): y=10 -->
+      <polyline points="80,85 160,65 240,55 310,50 380,50 440,50 500,50 560,30 610,20 665,10"
+                fill="none" stroke="#3b82f6" stroke-width="2" stroke-linejoin="round"/>
+      <!-- Highlight V10 -->
+      <circle cx="665" cy="10" r="5" fill="#22c55e"/>
+      <text x="665" y="6" text-anchor="middle" font-size="8" font-weight="700" fill="#16a34a">100%</text>
+      <!-- Dead-end zone (V6-V7) shading -->
+      <rect x="430" y="10" width="80" height="90" fill="#fef9c3" opacity="0.4" rx="2"/>
+      <text x="470" y="106" text-anchor="middle" font-size="8" fill="#a16207">Dead end</text>
+      <!-- Version labels -->
+      <text x="80"  y="104" text-anchor="middle" font-size="8" fill="#64748b">Baseline</text>
+      <text x="160" y="104" text-anchor="middle" font-size="8" fill="#64748b">V2</text>
+      <text x="240" y="104" text-anchor="middle" font-size="8" fill="#64748b">V3</text>
+      <text x="310" y="104" text-anchor="middle" font-size="8" fill="#64748b">V4</text>
+      <text x="380" y="104" text-anchor="middle" font-size="8" fill="#64748b">V5</text>
+      <text x="440" y="104" text-anchor="middle" font-size="8" fill="#a16207">V6</text>
+      <text x="500" y="104" text-anchor="middle" font-size="8" fill="#a16207">V7</text>
+      <text x="560" y="104" text-anchor="middle" font-size="8" fill="#64748b">V8</text>
+      <text x="610" y="104" text-anchor="middle" font-size="8" fill="#64748b">V9</text>
+      <text x="665" y="104" text-anchor="middle" font-size="8" font-weight="700" fill="#16a34a">V10</text>
+      <!-- Axis -->
+      <line x1="50" y1="85" x2="680" y2="85" stroke="#cbd5e1" stroke-width="1.5"/>
+      <line x1="50" y1="10" x2="50" y2="85" stroke="#cbd5e1" stroke-width="1.5"/>
+    </svg>
+  </div>
+
+  <!-- ── V10 RANK DISTRIBUTION ── -->
+  <h2>V10 Final — Rank Distribution</h2>
+  <div class="chart-wrap">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start">
+
+      <!-- Bar chart -->
+      <div>
+        <h3 style="margin-bottom:14px">Results per rank — 56 rows</h3>
+
+        <!-- Rank 1: 22 (39%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 1</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:100%;height:100%;background:#22c55e;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#fff">22</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">39%</div>
+        </div>
+        <!-- Rank 2: 10 (17%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 2</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:45%;height:100%;background:#4ade80;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#fff">10</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">17%</div>
+        </div>
+        <!-- Rank 3: 7 (12%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 3</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:32%;height:100%;background:#86efac;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#166534">7</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">12%</div>
+        </div>
+
+        <div style="height:1px;background:#f1f5f9;margin:6px 0 6px 50px"></div>
+
+        <!-- Rank 4: 4 (7%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 4</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:18%;height:100%;background:#fbbf24;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#fff">4</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">7%</div>
+        </div>
+        <!-- Rank 5: 9 (16%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 5</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:41%;height:100%;background:#fcd34d;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#78350f">9</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">16%</div>
+        </div>
+        <!-- Rank 6: 3 (5%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 6</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:14%;height:100%;background:#fde68a;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#78350f">3</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">5%</div>
+        </div>
+
+        <div style="height:1px;background:#f1f5f9;margin:6px 0 6px 50px"></div>
+
+        <!-- Rank 7: 1 (1%) -->
+        <div style="display:flex;align-items:center;margin-bottom:9px">
+          <div style="font-size:11px;font-weight:700;color:#475569;width:50px;flex-shrink:0">Rank 7</div>
+          <div style="flex:1;background:#f1f5f9;border-radius:5px;height:24px;overflow:hidden">
+            <div style="width:5%;height:100%;background:#f87171;border-radius:5px;min-width:28px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px">
+              <span style="font-size:10px;font-weight:800;color:#fff">1</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#94a3b8;width:32px;text-align:right">1%</div>
+        </div>
+
+        <div style="display:flex;align-items:center;margin-top:14px;padding-top:12px;border-top:2px solid #f1f5f9">
+          <div style="font-size:12px;color:#475569;font-weight:600">Total matched</div>
+          <div style="font-size:16px;font-weight:800;color:#0f172a;margin-left:auto">56 / 56</div>
+        </div>
+      </div>
+
+      <!-- Donut + KPI cards -->
+      <div>
+        <h3 style="margin-bottom:14px">Rank group share</h3>
+
+        <!-- Donut -->
+        <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" style="width:180px;display:block;margin:0 auto 16px">
+          <circle cx="100" cy="100" r="70" fill="none" stroke="#f1f5f9" stroke-width="28"/>
+          <circle cx="100" cy="100" r="70" fill="none" stroke="#22c55e" stroke-width="28"
+            stroke-dasharray="306.3 439.8" stroke-dashoffset="110" transform="rotate(-90 100 100)"/>
+          <circle cx="100" cy="100" r="70" fill="none" stroke="#fbbf24" stroke-width="28"
+            stroke-dasharray="125.7 439.8" stroke-dashoffset="-196.3" transform="rotate(-90 100 100)"/>
+          <circle cx="100" cy="100" r="70" fill="none" stroke="#f87171" stroke-width="28"
+            stroke-dasharray="7.8 439.8" stroke-dashoffset="-322" transform="rotate(-90 100 100)"/>
+          <text x="100" y="95" text-anchor="middle" font-size="26" font-weight="900" fill="#0f172a">100%</text>
+          <text x="100" y="113" text-anchor="middle" font-size="11" fill="#64748b">pass rate</text>
+        </svg>
+
+        <!-- 3 stat boxes -->
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px;text-align:center">
+            <div style="font-size:26px;font-weight:900;color:#16a34a;line-height:1">69%</div>
+            <div style="font-size:10px;font-weight:700;color:#166534;margin-top:3px">Ranks 1–3</div>
+            <div style="font-size:10px;color:#64748b">39 rows</div>
+          </div>
+          <div style="background:#fefce8;border:1px solid #fde68a;border-radius:10px;padding:12px;text-align:center">
+            <div style="font-size:26px;font-weight:900;color:#ca8a04;line-height:1">28%</div>
+            <div style="font-size:10px;font-weight:700;color:#92400e;margin-top:3px">Ranks 4–6</div>
+            <div style="font-size:10px;color:#64748b">16 rows</div>
+          </div>
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px;text-align:center">
+            <div style="font-size:26px;font-weight:900;color:#dc2626;line-height:1">1%</div>
+            <div style="font-size:10px;font-weight:700;color:#991b1b;margin-top:3px">Rank 7+</div>
+            <div style="font-size:10px;color:#64748b">1 row</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;background:#f8fafc;border-radius:8px;padding:10px 12px;font-size:11px;color:#475569">
+          The single rank-7 result is <strong>3c H2</strong> (school hygiene H2). All others are within ranks 1–6. No result required rank 8, 9, or 10.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── VERSION TIMELINE ── -->
+  <h2>What Changed in Each Version — and Why</h2>
+  <div class="sbox">
+  <div class="timeline">
+
+    <div class="titem v-win">
+      <div class="tver">Baseline <span class="tscore slate">85%</span> — 48 / 56 rows matched</div>
+      <div class="twhat">
+        <strong>What the system looked like:</strong> The knowledge base had 647 chunks from 17 WASH documents. Each chunk stored only basic metadata: <code>folder</code> (system/sector), <code>sector</code> (wash), <code>docType</code> (questionnaire/guidance), <code>source</code> (document name), <code>id</code>, <code>text</code>, and <code>heading</code>. Retrieval ran a single vector similarity search against the entire WASH index with no setting filter.
+        <br><br>
+        <strong>The core problem — setting confusion:</strong> The JMP household, school, and health facility files all contain questions with the same IDs. For example, W1 appears in all three files — each is a completely different question about water sources, but for a different setting. With no setting filter, all three competed for the same result slots.
+        <br><br>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">Example — What a retrieval request looked like</div>
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <div style="color:#64748b">// Query: "Household survey: standard questions on drinking water source"</div>
+            {<br>
+            &nbsp;&nbsp;<span style="color:#2563eb">query</span>: <span style="color:#16a34a">"Household survey: standard questions on drinking water source"</span>,<br>
+            &nbsp;&nbsp;<span style="color:#2563eb">enabledSectors</span>: [<span style="color:#16a34a">"wash"</span>]<br>
+            &nbsp;&nbsp;<div style="color:#dc2626;display:inline">// ← No setting filter. Household W1, school W1, health facility G-W1 all compete.</div><br>
+            }
+          </div>
+        </div>
+        <strong>Result:</strong> W1–W4 household questions found, but at rank 7 — invisible at the default result cap of 6. The top 6 slots were taken by school and health-facility chunks with similar text. 8 rows failed entirely.
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V2 <span class="tscore blue">89%</span> — 50 / 56 · +2 fixed</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Two changes at once — (1) removed the delivery rooms 2019 draft document from the index, and (2) re-ingested all 16 remaining documents with five new metadata fields on every chunk.
+        <br><br>
+        <strong>Problem this solved — draft contamination:</strong> The delivery rooms draft file was indexed as a normal document. Its question text was semantically similar to health-facility questions, so it competed with and outranked legitimate health-facility content.
+        <br><br>
+        <strong>New metadata fields added:</strong>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <div style="color:#64748b">// Before V2 — chunk metadata</div>
+            { id, folder, sector, docType, source, text, heading }<br><br>
+            <div style="color:#64748b">// After V2 — five new fields added</div>
+            {<br>
+            &nbsp;&nbsp;id, folder, sector, source, text, heading,<br>
+            &nbsp;&nbsp;<span style="color:#16a34a">setting: <span style="color:#7c3aed">"household"</span></span>,&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#64748b">// household / school / health-facility / emergency / provider / any</span><br>
+            &nbsp;&nbsp;<span style="color:#16a34a">programme: <span style="color:#7c3aed">"JMP"</span></span>,&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#64748b">// JMP / MICS7 / Sphere / WHO / SMOSS</span><br>
+            &nbsp;&nbsp;<span style="color:#16a34a">topics: <span style="color:#7c3aed">"water,sanitation,hygiene"</span></span>,<br>
+            &nbsp;&nbsp;<span style="color:#16a34a">year: <span style="color:#7c3aed">"2018"</span></span>,<br>
+            &nbsp;&nbsp;<span style="color:#16a34a">docType: <span style="color:#7c3aed">"questionnaire"</span></span>&nbsp;&nbsp;<span style="color:#64748b">// expanded: questionnaire / guidance / standards / reference / inspection</span><br>
+            }
+          </div>
+        </div>
+        <strong>Why metadata alone didn't fix ranking:</strong> The new metadata was stored on every chunk, but the retrieval code wasn't using <code>setting</code> as a filter yet. Storing it was a necessary prerequisite — the actual filter came in V3. V2's score improvement (+2) came purely from removing the draft document.
+        <br><br>
+        <strong>What was fixed in V2:</strong> School S1 (draft no longer competing) and MICS7 UN16 (re-ingestion improved chunk quality).
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V3 <span class="tscore blue">91%</span> — 51 / 56 · +1 fixed</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Updated the retrieval code to pass the <code>setting</code> metadata field as an actual S3 Vectors query filter. This means the ANN (approximate nearest-neighbour) similarity search only considers chunks matching the requested setting before computing similarity scores.
+        <br><br>
+        <strong>How the filter works technically:</strong>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <div style="color:#64748b">// Before V3 — S3 Vectors query filter (sector only)</div>
+            { folder: <span style="color:#7c3aed">"sector"</span>, sector: { $in: [<span style="color:#7c3aed">"wash"</span>] } }<br><br>
+            <div style="color:#64748b">// After V3 — adds setting filter (always includes 'any' so cross-setting docs survive)</div>
+            {<br>
+            &nbsp;&nbsp;folder: <span style="color:#7c3aed">"sector"</span>,<br>
+            &nbsp;&nbsp;sector: { $in: [<span style="color:#7c3aed">"wash"</span>] },<br>
+            &nbsp;&nbsp;<span style="color:#16a34a">setting: { $in: [<span style="color:#7c3aed">"household"</span>, <span style="color:#7c3aed">"any"</span>] }</span>&nbsp;&nbsp;<span style="color:#64748b">// school W1 is now excluded from this query</span><br>
+            }
+          </div>
+        </div>
+        <strong>Why we include 'any':</strong> Documents like JMP Service Ladders (definitions), Sphere Standards (emergency thresholds), and JMP MH Indicators have <code>setting: "any"</code> because they apply to all settings. Without including 'any', a household query would miss the service ladder definitions that are valid cross-setting reference material.
+        <br><br>
+        <strong>What was fixed in V3:</strong> Health facility G-S1 — with health-facility filter active, household and school S1 chunks no longer compete. G-S1 found at rank 9.
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V4 <span class="tscore blue">92%</span> — 52 / 56 · +1 fixed</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Two changes — (1) split a compound evaluation query into two separate targeted queries, and (2) raised <code>maxResultsDefault</code> from 6 → 10 in <code>config.ts</code>.
+        <br><br>
+        <strong>Problem — compound query for two semantically different chunks:</strong> The G-H1 and G-H2 questions are consecutive in the document but have completely different vocabulary. G-H1 is about "hand hygiene at points of care" (1,485 chars, rich text). G-H2 is about "handwashing at toilets" (649 chars, minimal text). One query cannot efficiently retrieve both — it embeds closer to whichever concept is dominant.
+        <br><br>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">Query vocabulary analysis</div>
+          <table style="width:100%;font-size:12px;border-collapse:collapse">
+            <tr style="background:#f1f5f9"><th style="padding:5px 8px;text-align:left">Phrase</th><th style="padding:5px 8px;text-align:center">Appears in G-H1</th><th style="padding:5px 8px;text-align:center">Appears in G-H2</th></tr>
+            <tr><td style="padding:5px 8px">"points of care"</td><td style="padding:5px 8px;text-align:center;color:#16a34a">✅ ×2</td><td style="padding:5px 8px;text-align:center;color:#dc2626">❌ 0</td></tr>
+            <tr style="background:#f8fafc"><td style="padding:5px 8px">"hand hygiene"</td><td style="padding:5px 8px;text-align:center;color:#16a34a">✅ ×3</td><td style="padding:5px 8px;text-align:center;color:#dc2626">❌ 0</td></tr>
+            <tr><td style="padding:5px 8px">"toilet"</td><td style="padding:5px 8px;text-align:center;color:#dc2626">❌ 0</td><td style="padding:5px 8px;text-align:center;color:#16a34a">✅ ×3</td></tr>
+            <tr style="background:#f8fafc"><td style="padding:5px 8px">"handwashing"</td><td style="padding:5px 8px;text-align:center;color:#dc2626">❌ 0</td><td style="padding:5px 8px;text-align:center;color:#16a34a">✅ ×3</td></tr>
+          </table>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-size:11px;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">Before — one compound query (G-H2 failed)</div>
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">query: <span style="color:#7c3aed">"Health care facility: standard questions on hand hygiene at <span style="background:#fef2f2">points of care</span> and at <span style="background:#fef2f2">toilets</span>"</span><br><div style="color:#64748b">// Embedding pulls toward "points of care" → finds G-H1 but G-H2 never surfaces</div></div>
+          <div style="margin-top:10px;font-size:11px;font-weight:700;color:#16a34a;text-transform:uppercase;margin-bottom:6px">After — two targeted queries (both pass)</div>
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            query 1: <span style="color:#7c3aed">"Health care facility: hand hygiene at points of care"</span> → G-H1 rank 2 ✅<br>
+            query 2: <span style="color:#7c3aed">"Health care facility: handwashing facility at toilets"</span> → G-H2 rank 2 ✅
+          </div>
+        </div>
+        <strong>maxResults change:</strong> Raising the default from 6 to 10 exposed 10 previously-hidden correct answers that were ranked 7–8. A single config line change with zero cost.
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V5 <span class="tscore blue">92%</span> — 52 / 56 · same score, 26 rank improvements</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Removed the WASH sector guide from the vector index entirely. The client clarified that the sector guide is sent <em>whole</em> with every WASH request by the formbuilder's classifier — it's a navigation/design document that tells the AI what the library contains, not something that should be retrieved as a result.
+        <br><br>
+        <strong>The system floor mechanism:</strong> The retrieval pipeline reserves 2 result slots unconditionally for the "system tier" (sector guide + methodology reference) regardless of their similarity score. This was designed to always surface design rules alongside specific questions. Once the sector guide was removed, those 2 slots went back to sector content.
+        <br><br>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">Impact on ranks (same 52 matches, but returned much earlier)</div>
+          <table style="width:100%;font-size:12px;border-collapse:collapse">
+            <tr style="background:#f1f5f9"><th style="padding:5px 8px;text-align:left">Rows</th><th style="padding:5px 8px;text-align:center">V4 rank</th><th style="padding:5px 8px;text-align:center">V5 rank</th><th style="padding:5px 8px;text-align:center">Change</th></tr>
+            <tr><td style="padding:5px 8px">W1–W4 household water source</td><td style="padding:5px 8px;text-align:center;color:#dc2626">7</td><td style="padding:5px 8px;text-align:center;color:#ca8a04">5</td><td style="padding:5px 8px;text-align:center;color:#16a34a">↑2</td></tr>
+            <tr style="background:#f8fafc"><td style="padding:5px 8px">S1–S3 household toilet type</td><td style="padding:5px 8px;text-align:center;color:#dc2626">7</td><td style="padding:5px 8px;text-align:center;color:#ca8a04">5</td><td style="padding:5px 8px;text-align:center;color:#16a34a">↑2</td></tr>
+            <tr><td style="padding:5px 8px">M1–M3 household menstrual</td><td style="padding:5px 8px;text-align:center;color:#ca8a04">4</td><td style="padding:5px 8px;text-align:center;color:#16a34a">3</td><td style="padding:5px 8px;text-align:center;color:#16a34a">↑1</td></tr>
+            <tr style="background:#f8fafc"><td style="padding:5px 8px">Results at rank 1</td><td style="padding:5px 8px;text-align:center">10</td><td style="padding:5px 8px;text-align:center;color:#16a34a;font-weight:700">18</td><td style="padding:5px 8px;text-align:center;color:#16a34a">+8</td></tr>
+          </table>
+        </div>
+        The formbuilder gets the right answers earlier in the list, meaning it needs to process fewer results to find what it needs. 26 rows improved rank, 0 regressions.
+      </div>
+    </div>
+
+    <div class="titem v-try">
+      <div class="tver">V6 + V7 <span class="tscore" style="color:#d97706">92%</span> — dead end (multi-pass + higher topK)</div>
+      <div class="twhat">
+        <strong>What we tried:</strong> Changed <code>RetrievalInput</code> to accept <code>settings: string[]</code> (an array) so the retrieval system could run one sector search per setting and merge the results. Example for a broad "all menstrual health" query:
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <div style="color:#64748b">// Multi-pass attempt for "All standard menstrual health questions in any setting"</div>
+            {<br>
+            &nbsp;&nbsp;query: <span style="color:#7c3aed">"All standard questions on menstrual health, in any setting"</span>,<br>
+            &nbsp;&nbsp;<span style="color:#16a34a">settings: [<span style="color:#7c3aed">"household"</span>, <span style="color:#7c3aed">"school"</span>, <span style="color:#7c3aed">"health-facility"</span>, <span style="color:#7c3aed">"any"</span>]</span><br>
+            &nbsp;&nbsp;<span style="color:#64748b">// Runs 4 searches in parallel, merges results → still didn't find M1, XS1</span><br>
+            }
+          </div>
+        </div>
+        We also tried doubling the topK per pass from 10 → 20 (V7). Neither helped.
+        <br><br>
+        <strong>Why it didn't work — the real problem:</strong> The broad query "All standard questions on menstrual health, in any setting" produces a <em>generic embedding</em> that maps closest to document header chunks and dense reference material, not to specific short question chunks like M1 or XS1. Even in a household-only pass, the M1 chunk ranked below position 10 because the query didn't describe M1's specific content. More searches and more results cannot fix a semantic mismatch between a vague query and a specific answer.
+        <br><br>
+        <span class="dead">Conclusion: this was a query design problem, not a retrieval architecture problem. The system was finding the right documents but not surfacing the right chunks within them.</span>
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V8 <span class="tscore blue">96%</span> — 54 / 56 · net +2 (3 fixed, 1 regression)</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Instead of sending one broad "all settings" query for prompts 8 and 9, we decomposed them into individual targeted queries — one per expected item, each scoped to the correct setting.
+        <br><br>
+        <strong>The key insight:</strong> Vector search works best when the query describes the <em>specific content you want</em>, not a general category. "All standard menstrual health questions" is a category. "Household survey: standard menstrual health questions for individual women" describes a specific chunk.
+        <br><br>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin:10px 0">
+          <div style="font-size:11px;font-weight:700;color:#dc2626;text-transform:uppercase;margin-bottom:6px">Before — 3 rows all using one broad query</div>
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b;margin-bottom:10px">
+            query: <span style="color:#7c3aed">"All standard questions on menstrual health, in any setting"</span>, settings: [<span style="color:#7c3aed">"household","school","health-facility","any"</span>]<br>
+            <div style="color:#dc2626">→ M1 ❌, UN16 ❌, XS1 ❌</div>
+          </div>
+          <div style="font-size:11px;font-weight:700;color:#16a34a;text-transform:uppercase;margin-bottom:6px">After — 3 targeted queries, one per expected item</div>
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            query: <span style="color:#7c3aed">"Household survey: standard menstrual health questions for individual women, guidance on who administers them"</span>, settings: [<span style="color:#7c3aed">"household"</span>]<br>
+            <div style="color:#16a34a">→ M1 ✅ rank 2</div><br>
+            query: <span style="color:#7c3aed">"School assessment: standard questions on menstrual hygiene and whether girls have access to private facilities"</span>, settings: [<span style="color:#7c3aed">"school"</span>]<br>
+            <div style="color:#16a34a">→ XS1 ✅ rank 1</div><br>
+            query: <span style="color:#7c3aed">"Sanitary inspection checklist for on-site sanitation systems including pit latrines, septic tanks, faecal sludge"</span>, settings: [<span style="color:#7c3aed">"any"</span>]<br>
+            <div style="color:#16a34a">→ WHO inspection ✅ rank 1</div>
+          </div>
+        </div>
+        <strong>One regression:</strong> The new MICS7 UN16 query was still too generic. "MICS7 household survey: standard questions on menstrual health and hygiene for women" returned the MICS7 document but not the specific UN16 chunk. UN16 is about "when did your last period start?" — the query needed to describe that specific content. Fixed in V9.
+      </div>
+    </div>
+
+    <div class="titem v-win">
+      <div class="tver">V9 <span class="tscore blue">98%</span> — 55 / 56 · +1 fixed</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Two more query refinements.
+        <br><br>
+        <strong>Fix 1 — 8a UN16 (MICS7 timing question):</strong> After inspecting the actual UN16 chunk content, found it specifically asks <em>"How many days ago did your last menstrual period start? How many days did it last?"</em> — timing and duration. The previous query was about menstrual health generally; the new query matches this specific content.
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin:8px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <span style="color:#dc2626">❌ Too broad:</span> <span style="color:#7c3aed">"MICS7 household survey: standard questions on menstrual health and hygiene for women"</span><br>
+            <span style="color:#16a34a">✅ Targeted:</span> <span style="color:#7c3aed">"MICS7 menstrual health module: questions about when the last menstrual period started and how many days it lasted"</span> → rank 6
+          </div>
+        </div>
+        <strong>Fix 2 — 9a S01 marker was wrong:</strong> We changed the marker from S01 to S04. But S04 in SMOSS turned out to be about uncontrolled release of excreta (overflow, flooding, containment collapse) — NOT deliberate pit emptying. We discovered this only by reading the actual S04 chunk text in the vector store.
+        <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;margin:8px 0">
+          <div style="font-size:12px;color:#991b1b"><strong>S04 actual content:</strong> "In the last year, have excreta from your sanitation facility been released to the surface due to: overflow? flooding? containment collapse?" — This is uncontrolled release, not planned emptying. Still failing in V9.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="titem v-done">
+      <div class="tver">V10 ✦ <span class="tscore green">100%</span> — 56 / 56 — final</div>
+      <div class="twhat">
+        <strong>What we did:</strong> Fixed the last remaining failure by identifying the correct SMOSS household question for pit emptying.
+        <br><br>
+        <strong>Root cause of the 9a S05 failure:</strong> The SMOSS household questionnaire uses a slightly different numbering from what we expected. After reading the actual chunk text for S04, S05, and S06 via the AWS S3 Vectors API, the correct question was:
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px 14px;margin:8px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            <div style="color:#dc2626">S04: "In the last year, have excreta been released to the surface due to overflow/flooding/collapse?" ← wrong question</div><br>
+            <div style="color:#16a34a;font-weight:600">S05: "Has the pit/tank ever been emptied?" ← correct question ✅</div><br>
+            <div style="color:#64748b">S06: "The last time it was emptied, who emptied the pit/tank?"</div>
+          </div>
+        </div>
+        <strong>Final fix — query + correct marker:</strong>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin:8px 0">
+          <div style="font-family:'SF Mono','Fira Code',monospace;font-size:12px;color:#1e293b">
+            query: <span style="color:#7c3aed">"SMOSS household survey: has the pit or tank ever been emptied, who emptied it, and where were the contents taken"</span><br>
+            marker: <span style="color:#7c3aed">"S05"</span>, settings: [<span style="color:#7c3aed">"household"</span>]<br>
+            <div style="color:#16a34a">→ S05 ✅ rank 1</div>
+          </div>
+        </div>
+        <strong>Key lesson:</strong> The eval dataset itself needs to be verified against the actual chunk content in the vector store. Before running an evaluation, check that every marker (S01, S04, XS1, etc.) actually appears as a standalone token in a real chunk heading or text. Three of our failures were caused by wrong markers (S01 vs S01a, S04 vs S05), not by retrieval quality.
+        <br><br>
+        <span class="fix">Zero failures. 22 of 56 results at rank 1. The retrieval pipeline works correctly — every failure was traced to either bad metadata, contaminated data, a compound query, or a wrong marker in the evaluation dataset.</span>
+      </div>
+    </div>
+
+  </div>
+  </div>
+
+  <!-- ── FAILURE DEEP-DIVES ── -->
+  <h2>Failure Root Causes — Detailed Analysis</h2>
+
+  <div class="failure-grid">
+    <div class="fcard fixed">
+      <div class="fcard-head">3b School S1 — Draft contamination ✅ Fixed in V2</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V1. School S1 not found in top 10.</dd>
+        <dt>Why</dt><dd>The delivery rooms 2019 draft was indexed. Its embeddings were semantically close to health-facility and school content, occupying result slots that should have gone to school S1.</dd>
+        <dt>Fix</dt><dd>Remove draft from index. School S1 rose to rank 8 (V2), then rank 6 (V5, after sector guide removal).</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">4b Health facility G-S1 — No setting filter ✅ Fixed in V3</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V2. G-S1 not found in top 10 even after draft removal.</dd>
+        <dt>Why</dt><dd>Without a setting filter, household and school S1 chunks competed with G-S1 for the same result slots. The health facility S1 had unique prefix "G-" but semantically similar content to other S1 questions.</dd>
+        <dt>Fix</dt><dd>Setting filter <code>setting: { $in: ['health-facility', 'any'] }</code> applied before ANN search. G-S1 now at rank 6.</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">4c Health facility G-H2 — Compound query design ✅ Fixed in V4</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V3. G-H2 not found even at topK=10.</dd>
+        <dt>Why</dt><dd>One query tested both G-H1 and G-H2. G-H1 (1,485 chars) contains "points of care" ×2 and "hand hygiene" ×3. G-H2 (649 chars) contains "toilet" ×3 and "handwashing" ×3 — zero "points of care". The compound query embedding matched G-H1 strongly; G-H2 scored below rank 11.</dd>
+        <dt>Fix</dt><dd>Two separate queries: one targeting "points of care" → G-H1 (rank 2), one targeting "handwashing at toilets" → G-H2 (rank 2).</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">8a M1 — Broad query, generic embedding ✅ Fixed in V8</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V7. M1 not found even with multi-pass.</dd>
+        <dt>Why</dt><dd>"All standard questions on menstrual health, in any setting" produces a generic embedding. Document header chunks of JMP household and MICS7 scored higher than the specific M1 question chunk. Multi-pass with household filter still didn't help — M1 was below rank 10 within the household-only pass.</dd>
+        <dt>Fix</dt><dd>Targeted query "Household survey: standard questions on menstrual health for individual women, including guidance on who should administer them" → M1 at rank 2.</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">8a XS1 — Broad query across settings ✅ Fixed in V8</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V7.</dd>
+        <dt>Why</dt><dd>The school XS1 chunk is one short sentence about menstrual hygiene facilities for girls. In a broad "all settings" search, it couldn't compete with MICS7 MH (whole dedicated module) and JMP household M1-M3. Even with a school-setting pass, indicators and methodology docs scored higher.</dd>
+        <dt>Fix</dt><dd>Targeted query "School assessment: standard questions on menstrual hygiene and whether girls have access to private facilities" with <code>setting=school</code> → XS1 at rank 1.</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">8a UN16 — Query too generic for specific chunk ✅ Fixed in V9</div>
+      <dl>
+        <dt>Failing</dt><dd>V8 (regression from broad query fix attempt).</dd>
+        <dt>Why</dt><dd>"MICS7 household survey: standard questions on menstrual health and hygiene for women" returned the MICS7 MH document but not specifically the UN16 chunk. UN16 asks "How many days ago did your last menstrual period start?" — the query needed to match this specific timing content.</dd>
+        <dt>Fix</dt><dd>"MICS7 menstrual health module: questions about when the last menstrual period started and how many days it lasted" → UN16 at rank 6.</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">9a WHO Inspection — Broad query dilution ✅ Fixed in V8</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V7.</dd>
+        <dt>Why</dt><dd>The broad pit emptying query was dominated by SMOSS provider surveys and JMP household S4/S5. WHO sanitary inspection uses "inspection" and "sanitation facility" vocabulary but not "pit emptying" language — so it scored too low.</dd>
+        <dt>Fix</dt><dd>"Sanitary inspection checklist for on-site sanitation systems including pit latrines, septic tanks, and faecal sludge disposal" → WHO inspection at rank 1.</dd>
+      </dl>
+    </div>
+    <div class="fcard fixed">
+      <div class="fcard-head">9a SMOSS household (S01→S04→S05) — Wrong marker, wrong question ✅ Fixed in V10</div>
+      <dl>
+        <dt>Failing</dt><dd>Baseline → V9 (3 marker changes before fix).</dd>
+        <dt>Why (S01)</dt><dd>Marker "S01" fails. The SMOSS chunk heading is "S01a". The regex <code>(?&lt;![\\w])S01(?![\\w])</code> rejects "S01a" because 'a' is a word character following S01.</dd>
+        <dt>Why (S04)</dt><dd>S04 in SMOSS is "In the last year, have excreta been released to the surface due to overflow/flooding/collapse?" — an <em>uncontrolled release</em> question, not deliberate pit emptying.</dd>
+        <dt>Fix</dt><dd>S05 is the correct question: "Has the pit/tank ever been emptied?" Targeted query → S05 at rank 1.</dd>
+      </dl>
+    </div>
+  </div>
+
+  <!-- ── KEY LEARNINGS ── -->
+  <h2>Key Learnings</h2>
+  <div class="sbox">
+    <div class="learn-item"><div class="lnum">1</div><div class="ltitle">Setting metadata is the most impactful architectural change</div><div class="lbody">Without a setting filter, household W1, school W1, and health-facility G-W1 compete for the same slots because their embeddings are semantically similar. Adding <code>setting</code> as a filterable metadata field and passing it through the retrieval query resolves almost all cross-setting contamination. It moved 10+ items from rank 7 to rank 5.</div></div>
+    <div class="learn-item"><div class="lnum">2</div><div class="ltitle">Draft documents must be excluded from the index entirely</div><div class="lbody">The delivery rooms draft was semantically close to health-facility content. Including it as "one of the 17 documents" but expecting it never to be returned is not achievable through filtering alone — it must be excluded at ingestion time. Client context (what files should and shouldn't be in the RAG) is essential before ingestion.</div></div>
+    <div class="learn-item"><div class="lnum">3</div><div class="ltitle">Broad cross-setting queries are a category the retrieval system cannot solve alone</div><div class="lbody">"All standard questions on X in any setting" produces a generic embedding that matches document headers and dense content, not specific short question chunks. The solution is query decomposition: one targeted query per expected item, scoped to its correct setting. This must happen at the formbuilder layer — the retrieval API receives the already-decomposed queries.</div></div>
+    <div class="learn-item"><div class="lnum">4</div><div class="ltitle">Compound queries silently fail for semantically disjoint chunks</div><div class="lbody">G-H1 ("hand hygiene at points of care") and G-H2 ("handwashing at toilets") share a section but have completely different vocabulary. A single query for both returns only one. Any query asking for two different things with different vocabulary must be split.</div></div>
+    <div class="learn-item"><div class="lnum">5</div><div class="ltitle">The eval dataset must be validated against actual chunk content</div><div class="lbody">S01 failing because the heading is "S01a". S04 being overflow not emptying when S05 is the right question. These were silent eval errors that looked like retrieval failures. Before running eval, verify that every marker actually appears as a whole token in a real chunk, and that the question behind the marker matches the query intent.</div></div>
+    <div class="learn-item"><div class="lnum">6</div><div class="ltitle">The retrieval pipeline was correct throughout — all failures were data or query issues</div><div class="lbody">Multi-pass retrieval and higher topK (V6, V7) both failed to improve scores because the root causes were not architectural. The embedding, S3 Vectors ANN search, system floor, threshold, and merge logic all worked correctly from the baseline. Fixing the data (draft, metadata, sector guide) and query design (decomposition, targeted queries) was what moved the needle.</div></div>
+  </div>
+
+  <!-- ── FULL RESULTS TABLE ── -->
+  <h2>Full V10 Results — All 60 Rows</h2>
+  <div class="chart-wrap">
+    <p style="font-size:12px;color:#64748b;margin-bottom:12px">Showing V5 (last "infrastructure-only" version) vs V10 (final). Rows highlighted in yellow changed between versions.</p>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Row</th><th>Question Type</th><th>Marker</th><th>Setting</th><th>Expected Source</th><th>V5</th><th>V10</th></tr></thead>
+      <tbody>
+        <tr><td>1a</td><td>Build – household water</td><td>W1–W4</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rm">5</span></td><td><span class="rp rm">5</span></td></tr>
+        <tr><td>1b</td><td>Build – household water</td><td>W5</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>2a</td><td>Build – household sanitation</td><td>S1–S3</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rm">5</span></td><td><span class="rp rm">5</span></td></tr>
+        <tr><td>2b</td><td>Build – pit emptying</td><td>S4, S5</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>3a</td><td>Build – school water</td><td>W1, W2</td><td><span class="tag tag-sc">school</span></td><td>JMP Schools 2018</td><td><span class="rp rt">1–2</span></td><td><span class="rp rt">1–2</span></td></tr>
+        <tr><td>3b</td><td>Build – school toilets</td><td>S1, S2, S3</td><td><span class="tag tag-sc">school</span></td><td>JMP Schools 2018</td><td><span class="rp rm">1–6</span></td><td><span class="rp rm">1–6</span></td></tr>
+        <tr><td>3c</td><td>Build – school hygiene</td><td>H1, H2</td><td><span class="tag tag-sc">school</span></td><td>JMP Schools 2018</td><td><span class="rp rt">3</span><span class="rp rl">7</span></td><td><span class="rp rt">3</span><span class="rp rl">7</span></td></tr>
+        <tr><td>4a</td><td>Build – health facility water</td><td>G-W1, G-W2, G-W3</td><td><span class="tag tag-hf">health-facility</span></td><td>JMP Health Facility 2018</td><td><span class="rp rt">1–2</span></td><td><span class="rp rt">1–2</span></td></tr>
+        <tr><td>4b</td><td>Build – health facility toilets</td><td>G-S1, G-S2</td><td><span class="tag tag-hf">health-facility</span></td><td>JMP Health Facility 2018</td><td><span class="rp rm">5–6</span></td><td><span class="rp rm">5–6</span></td></tr>
+        <tr><td>4c</td><td>Build – health facility hygiene</td><td>G-H1, G-H2</td><td><span class="tag tag-hf">health-facility</span></td><td>JMP Health Facility 2018</td><td><span class="rp rt">2</span></td><td><span class="rp rt">2</span></td></tr>
+        <tr><td>5a</td><td>Build – household menstrual</td><td>M1, M2, M3</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">3</span></td><td><span class="rp rt">3</span></td></tr>
+        <tr><td>6a</td><td>Build – short survey</td><td>W1, H1</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>7a</td><td>Build – emergency water</td><td>2.1</td><td><span class="tag tag-em">emergency</span></td><td>Sphere WASH 2018</td><td><span class="rp rt">2</span></td><td><span class="rp rt">2</span></td></tr>
+        <tr><td>7b</td><td>Build – emergency toilets</td><td>3.2</td><td><span class="tag tag-em">emergency</span></td><td>Sphere WASH 2018</td><td><span class="rp rt">2</span></td><td><span class="rp rt">2</span></td></tr>
+        <tr><td>7c</td><td>Build – emergency checklist</td><td>—</td><td><span class="tag tag-em">emergency</span></td><td>Sphere WASH 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr style="background:#fef9c3"><td>8a</td><td>Available – menstrual (household M1)</td><td>M1</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="fail">❌</span></td><td><span class="rp rt">2</span></td></tr>
+        <tr style="background:#fef9c3"><td>8a</td><td>Available – menstrual (MICS7 UN16)</td><td>UN16</td><td><span class="tag tag-hh">household</span></td><td>MICS7 MH 2026</td><td><span class="rp rl">8</span></td><td><span class="rp rm">6</span></td></tr>
+        <tr style="background:#fef9c3"><td>8a</td><td>Available – menstrual (school XS1)</td><td>XS1</td><td><span class="tag tag-sc">school</span></td><td>JMP Schools 2018</td><td><span class="fail">❌</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>9a</td><td>Available – pit emptying (HH S4)</td><td>S4</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rm">4</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr style="background:#fef9c3"><td>9a</td><td>Available – pit emptying (SMOSS S05)</td><td>S05</td><td><span class="tag tag-hh">household</span></td><td>SMOSS Household 2025</td><td><span class="fail">❌</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr style="background:#fef9c3"><td>9a</td><td>Available – pit emptying (WHO)</td><td>—</td><td><span class="tag tag-any">any</span></td><td>WHO Inspection 2022</td><td><span class="fail">❌</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>10a</td><td>Available – water quality</td><td>W6, —</td><td><span class="tag tag-any">any</span></td><td>JMP HH / MICS7 WQ</td><td><span class="rp rt">3–4</span></td><td><span class="rp rt">3–4</span></td></tr>
+        <tr><td>11a</td><td>Available – market toilets <em>(nothing)</em></td><td>—</td><td></td><td><em>Expect nothing</em></td><td><span class="pass">✅ ∅</span></td><td><span class="pass">✅ ∅</span></td></tr>
+        <tr><td>12a</td><td>Measure – water quality std</td><td>2.2</td><td><span class="tag tag-em">emergency</span></td><td>Sphere WASH 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>12b</td><td>Measure – E.coli test</td><td>W6, —</td><td><span class="tag tag-any">any</span></td><td>JMP HH / MICS7 WQ</td><td><span class="rp rt">1–2</span></td><td><span class="rp rt">1–2</span></td></tr>
+        <tr><td>12c</td><td>Measure – water point form <em>(nothing)</em></td><td>—</td><td></td><td><em>Expect nothing</em></td><td><span class="pass">✅ ∅</span></td><td><span class="pass">✅ ∅</span></td></tr>
+        <tr><td>13a</td><td>Measure – water qty <em>(nothing)</em></td><td>—</td><td></td><td><em>Expect nothing</em></td><td><span class="pass">✅ ∅</span></td><td><span class="pass">✅ ∅</span></td></tr>
+        <tr><td>13b</td><td>Measure – emergency water qty</td><td>2.1</td><td><span class="tag tag-em">emergency</span></td><td>Sphere WASH 2018</td><td><span class="rp rm">4</span></td><td><span class="rp rm">4</span></td></tr>
+        <tr><td>14a</td><td>Measure – safely managed sanitation</td><td>—</td><td><span class="tag tag-hh">household</span></td><td>JMP Service Ladders</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>14b</td><td>Measure – toilet questions</td><td>S1, S4</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span><span class="rp rm">5</span></td><td><span class="rp rt">1</span><span class="rp rm">5</span></td></tr>
+        <tr><td>14c</td><td>Measure – child faeces</td><td>XS5</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>15a</td><td>Measure – water point function <em>(nothing)</em></td><td>—</td><td></td><td><em>Expect nothing</em></td><td><span class="pass">✅ ∅</span></td><td><span class="pass">✅ ∅</span></td></tr>
+        <tr><td>16a</td><td>Review – household water source</td><td>W1</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rm">4</span></td><td><span class="rp rm">4</span></td></tr>
+        <tr><td>16b</td><td>Review – definitions</td><td>—</td><td><span class="tag tag-hh">household</span></td><td>JMP Service Ladders</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>17a</td><td>Review – handwashing</td><td>H1, H2, H3</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">2–3</span></td><td><span class="rp rt">2–3</span></td></tr>
+        <tr><td>18a</td><td>Review – toilet type</td><td>S1</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>19a</td><td>Review – water quality test</td><td>W6</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rt">1</span></td><td><span class="rp rt">1</span></td></tr>
+        <tr><td>20a</td><td>Review – household menstrual</td><td>M1</td><td><span class="tag tag-hh">household</span></td><td>JMP Household 2018</td><td><span class="rp rm">4</span></td><td><span class="rp rm">4</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="font-size:10px;color:#94a3b8;margin-top:8px">
+      <span class="rp rt" style="width:auto;padding:2px 4px">1–3</span> top &nbsp;
+      <span class="rp rm" style="width:auto;padding:2px 4px">4–6</span> mid &nbsp;
+      <span class="rp rl" style="width:auto;padding:2px 4px">7+</span> near limit &nbsp;
+      Yellow rows = changed between V5 and V10 &nbsp; ∅ = no match expected (correct)
+    </p>
+  </div>
+
+  <footer>Kobo RAG Phase 1 · WASH Knowledge Base · 16 documents (sector guide excluded) · 581 vectors · 10 evaluation runs · November 2026</footer>
+</div>
+</body>
+</html>

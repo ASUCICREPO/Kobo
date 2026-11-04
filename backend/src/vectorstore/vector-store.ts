@@ -16,15 +16,20 @@
 import type { KnowledgeRecord, KnowledgeRecordMetadata } from '../types';
 
 /**
- * A query-time metadata filter. Built only from filterable keys. Phase 1 uses
- * `folder` (exact match) and `sector` (membership via `$in`), which together
- * express the two searches the retrieval path performs:
- * - system search: `{ folder: 'system' }`
- * - sector search: `{ folder: 'sector', sector: { $in: [...] } }`
+ * A query-time metadata filter. Built only from filterable keys.
+ * - system search:   `{ folder: 'system' }`
+ * - sector search:   `{ folder: 'sector', sector: { $in: [...] } }`
+ * - with setting:    `{ folder: 'sector', sector: { $in: [...] }, setting: { $in: ['household', 'any'] } }`
+ *
+ * `setting` always includes `'any'` alongside the requested value so documents
+ * applicable to all settings (service ladders, indicators, standards) are
+ * never filtered out when a specific setting is requested.
  */
 export interface VectorQueryFilter {
   folder?: 'system' | 'sector';
   sector?: { $in: string[] };
+  /** When set, restrict sector results to documents for this setting plus 'any'. */
+  setting?: { $in: string[] };
 }
 
 /** A single vector returned from {@link VectorStore.query}. */

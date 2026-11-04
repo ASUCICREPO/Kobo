@@ -58,6 +58,12 @@ export interface ResolvedRetrievalInput {
    * Effective maximum number of results: `min(requested or default, hardCap)`.
    */
   effectiveMaxResults: number;
+  /**
+   * Optional setting filter(s). A single entry triggers a filtered single-pass
+   * sector search. Multiple entries trigger multi-pass retrieval — one search
+   * per setting, results merged. Each pass always includes 'any'-setting docs.
+   */
+  settings?: string[];
 }
 
 /** A validation error describing why an input could not be resolved. */
@@ -109,6 +115,9 @@ export function resolveRetrievalInput(
       query: input.query,
       sectorScope: resolveSectorScope(input.enabledSectors),
       effectiveMaxResults: resolveMaxResults(input.maxResults, config),
+      settings: input.settings && input.settings.length > 0
+        ? input.settings.map(s => s.trim()).filter(s => s.length > 0)
+        : undefined,
     },
   };
 }

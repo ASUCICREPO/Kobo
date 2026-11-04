@@ -15,6 +15,15 @@ export interface RetrievalInput {
   query: string;
   enabledSectors?: string[];
   maxResults?: number;
+  /**
+   * Optional setting filter(s). A single entry (e.g. `['school']`) runs one
+   * filtered sector search. Multiple entries (e.g. `['household', 'school',
+   * 'health-facility', 'any']`) trigger multi-pass retrieval — one sector
+   * search per setting, results merged — for broad "available" queries that
+   * span all settings. Each pass always also includes `'any'`-setting documents.
+   * Omit to search across all settings without a setting filter.
+   */
+  settings?: string[];
 }
 
 /**
@@ -27,10 +36,14 @@ export interface ResultItem {
   text: string;
   folder: 'system' | 'sector';
   sector: string;
-  docType: 'questionnaire' | 'guidance';
+  docType: 'questionnaire' | 'guidance' | 'standards' | 'reference' | 'inspection';
   source: string;
   heading: string;
   score: number;
+  setting: string;
+  programme: string;
+  topics: string;
+  year: string;
 }
 
 /**
@@ -49,8 +62,16 @@ export interface KnowledgeRecordFilterableMetadata {
   id: string;
   folder: 'system' | 'sector';
   sector: string;
-  docType: 'questionnaire' | 'guidance';
+  docType: 'questionnaire' | 'guidance' | 'standards' | 'reference' | 'inspection';
   source: string;
+  /** The survey setting this document applies to (e.g. household, school, health-facility, emergency, provider, any). */
+  setting: string;
+  /** The programme or standard-setting body (e.g. JMP, MICS7, Sphere, WHO, SMOSS). */
+  programme: string;
+  /** Comma-separated subject topics covered (e.g. water,sanitation,hygiene). */
+  topics: string;
+  /** Publication year of the document (e.g. 2018, 2025). Empty for undated documents. */
+  year: string;
 }
 
 /**
@@ -87,6 +108,10 @@ export interface ManifestRow {
   file: string;
   folder: 'system' | 'sector';
   sector: string;
-  type: 'questionnaire' | 'guidance';
+  type: 'questionnaire' | 'guidance' | 'standards' | 'reference' | 'inspection';
   source: string;
+  setting: string;
+  programme: string;
+  topics: string;
+  year: string;
 }

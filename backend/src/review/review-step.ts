@@ -76,6 +76,11 @@ export interface EvaluationInputRow {
    * configured default (`config.maxResultsDefault`).
    */
   maxResults?: number;
+  /**
+   * Optional setting filter(s). A single entry scopes to that setting.
+   * Multiple entries trigger multi-pass retrieval across all listed settings.
+   */
+  settings?: string[];
 }
 
 /**
@@ -192,6 +197,9 @@ export class DefaultReviewStep implements ReviewStep {
       const input: RetrievalInput = { query: row.query, enabledSectors: row.enabledSectors };
       if (row.maxResults !== undefined) {
         input.maxResults = row.maxResults;
+      }
+      if (row.settings && row.settings.length > 0) {
+        input.settings = row.settings;
       }
       try {
         const { results } = await this.retrieval.retrieve(input);
@@ -436,8 +444,12 @@ function normalizeInputRow(
   const expectedSource = emptyToUndefined(readColumn(record, 'expectedSource'));
   const marker = emptyToUndefined(readColumn(record, 'marker'));
   const maxResults = parseMaxResults(readColumn(record, 'maxResults'), rowLabel);
+  const settingsRaw = readColumn(record, 'settings');
+  const settings = settingsRaw
+    ? settingsRaw.split(/[,;|]/).map(s => s.trim()).filter(s => s.length > 0)
+    : undefined;
 
-  return { query, enabledSectors, expectedSource, marker, maxResults };
+  return { query, enabledSectors, expectedSource, marker, maxResults, settings };
 }
 
 /**
