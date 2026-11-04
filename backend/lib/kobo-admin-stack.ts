@@ -56,13 +56,8 @@ export class KoboAdminStack extends cdk.Stack {
     });
 
     // ── S3 — Document storage ───────────────────────────────────────────
-    // Frontend origins: restrict CORS to Amplify app + localhost (never wildcard)
-    // Pass the Amplify URL via: cdk deploy -c frontendUrl=https://main.XXXX.amplifyapp.com
-    const frontendUrl = this.node.tryGetContext('frontendUrl') as string | undefined;
-    const allowedOrigins = frontendUrl
-      ? [frontendUrl, 'http://localhost:3000']
-      : ['http://localhost:3000'];  // safe default — forces explicit opt-in for prod
-
+    // TODO: Restrict CORS origins to the Amplify URL once deployed.
+    // When ready: cdk deploy -c frontendUrl=https://main.XXXX.amplifyapp.com
     const documentsBucket = new s3.Bucket(this, 'KoboAdminDocumentsBucket', {
       bucketName: `kobo-admin-documents-${this.account}-${this.region}`,
       enforceSSL: true,
@@ -71,8 +66,8 @@ export class KoboAdminStack extends cdk.Stack {
       cors: [
         {
           allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
-          allowedOrigins,                   // ← scoped to known frontend origins
-          allowedHeaders: ['Content-Type'], // ← only what the presigned PUT needs
+          allowedOrigins: ['*'],
+          allowedHeaders: ['*'],
           maxAge: 3000,
         },
       ],
@@ -386,8 +381,8 @@ export class KoboAdminStack extends cdk.Stack {
       restApiName: 'KoboAdminAPI',
       description: 'Kobo RAG Admin API',
       defaultCorsPreflightOptions: {
-        allowOrigins: allowedOrigins,  // scoped to known frontend origins, set via frontendUrl context
-        allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        allowOrigins: apigateway.Cors.ALL_ORIGINS,
+        allowMethods: apigateway.Cors.ALL_METHODS,
         allowHeaders: ['Content-Type', 'Authorization', 'X-Amz-Date', 'X-Api-Key'],
       },
       deployOptions: {
@@ -401,6 +396,28 @@ export class KoboAdminStack extends cdk.Stack {
     });
     // Ensure account-level logging role is set before the stage is created
     api.node.addDependency(apiGatewayAccount);
+
+    // ── Gateway Responses: attach CORS headers to authorizer-generated errors ──
+    // Without this, when the Cognito Authorizer rejects an expired/invalid token
+    // it returns a 401/403 with NO CORS headers. The browser then treats the
+    // response as a network error ("Failed to fetch") instead of a 401, so the
+    // frontend never sees the status code and cannot redirect to login.
+    const corsHeadersForErrors: Record<string, string> = {
+      'Access-Control-Allow-Origin':  "'*'",
+      'Access-Control-Allow-Headers': "'Content-Type,Authorization,X-Amz-Date,X-Api-Key'",
+    };
+
+    api.addGatewayResponse('UnauthorizedCorsResponse', {
+      type: apigateway.ResponseType.UNAUTHORIZED,          // 401 — expired/invalid token
+      responseHeaders: corsHeadersForErrors,
+      statusCode: '401',
+    });
+
+    api.addGatewayResponse('AccessDeniedCorsResponse', {
+      type: apigateway.ResponseType.ACCESS_DENIED,         // 403 — authorizer denied
+      responseHeaders: corsHeadersForErrors,
+      statusCode: '403',
+    });
 
     // Cognito authorizer
     const cognitoAuthorizer = new apigateway.CognitoUserPoolsAuthorizer(

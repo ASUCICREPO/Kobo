@@ -33,6 +33,15 @@ function SettingsIcon({ color }: { color: string }) {
     </svg>
   );
 }
+function SearchIcon({ color }: { color: string }) {
+  return (
+    <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke={color} strokeWidth={2}>
+      <circle cx="11" cy="11" r="7" />
+      <path strokeLinecap="round" d="M21 21l-4.35-4.35" />
+    </svg>
+  );
+}
+
 function LogoutIcon() {
   return (
     <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#EF4444" strokeWidth={2}>
@@ -42,9 +51,10 @@ function LogoutIcon() {
 }
 
 const navItems: NavItem[] = [
-  { label: 'Documents',        href: '/documents', icon: null },
-  { label: 'Upload knowledge', href: '/upload',    icon: null },
-  { label: 'Settings',         href: '/settings',  icon: null },
+  { label: 'Documents',          href: '/documents', icon: null },
+  { label: 'Upload knowledge',   href: '/upload',    icon: null },
+  { label: 'Search knowledge',   href: '/search',    icon: null },
+  { label: 'Settings',           href: '/settings',  icon: null },
 ];
 
 export default function Sidebar() {
@@ -59,6 +69,7 @@ export default function Sidebar() {
     const color = active ? '#4994EC' : 'var(--c-text-3)';
     if (label === 'Documents')        return <DocIcon color={color} />;
     if (label === 'Upload knowledge') return <UploadIcon color={color} />;
+    if (label === 'Search knowledge') return <SearchIcon color={color} />;
     if (label === 'Settings')         return <SettingsIcon color={color} />;
     return null;
   };

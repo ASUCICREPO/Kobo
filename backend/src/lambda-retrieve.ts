@@ -62,6 +62,15 @@ export const handler = async (
       return respond(400, { error: 'query is required and must be a non-empty string' });
     }
 
+    // settings is required — it is the primary filter that scopes retrieval to a
+    // deployment context (household / school / health-facility / emergency / provider).
+    // Without it the search spans all settings and precision degrades significantly.
+    if (!settings || !Array.isArray(settings) || settings.length === 0) {
+      return respond(400, {
+        error: 'settings is required and must be a non-empty array, e.g. ["household"]',
+      });
+    }
+
     const input: RetrievalInput = {
       query: query.trim(),
       enabledSectors: sector ? [sector] : ['wash'],
