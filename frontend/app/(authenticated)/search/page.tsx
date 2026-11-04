@@ -193,7 +193,7 @@ export default function SearchPage() {
   const [error, setError]       = useState('');
   const [lastQuery, setLastQuery] = useState('');
 
-  const canSearch = query.trim().length > 0 && setting !== '';
+  const canSearch = query.trim().length > 0 && setting !== '' && sector !== '';
 
   const handleSearch = async () => {
     if (!canSearch) return;
@@ -205,10 +205,10 @@ export default function SearchPage() {
     try {
       const body: Record<string, unknown> = {
         query:      query.trim(),
+        sector,
         settings:   [setting],
         maxResults,
       };
-      if (sector) body.sector = sector;
 
       const data = await apiRequest<{ results: ResultItem[] }>(
         ENDPOINTS.retrieve,
@@ -281,14 +281,14 @@ export default function SearchPage() {
             />
           </div>
 
-          {/* Sector — optional */}
+          {/* Sector — required */}
           <div style={{ flex: 1 }}>
             <SelectField
-              label="Sector (optional)"
+              label="Sector" required
               value={sector}
               onChange={setSector}
               options={SECTORS}
-              placeholder="All sectors"
+              placeholder="Select a sector…"
             />
           </div>
 
