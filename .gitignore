@@ -90,3 +90,26 @@ output/
 backend/manifest.csv
 # TEMP: Phase 1 evaluation queries. Remove this line to commit them.
 **/evaluation-input*.csv
+
+# ── Additional security hardening ──────────────────────────────────────────
+# Belt-and-suspenders: CDK synth output in any subdirectory
+**/cdk.out/
+
+# AWS credentials / config that might land inside the project dir
+.aws/
+credentials
+**/.aws/
+
+# Secret file patterns
+secrets.json
+**/secrets*.json
+*.key
+*.p12
+*.pfx
+
+# One-time migration scripts
+backend/scripts/
+
+# Client-provided data files — contain real WASH data, keep local only
+docs/client-docs/
+docs/data/

@@ -29,7 +29,7 @@ export const DEFAULT_MAX_CHUNK_CHARS = 2000;
 export const DEFAULT_CHUNK_OVERLAP_CHARS = 200;
 
 /** Result caps and guardrails. */
-export const DEFAULT_MAX_RESULTS = 6;
+export const DEFAULT_MAX_RESULTS = 10;
 export const DEFAULT_MAX_RESULTS_HARD_CAP = 30;
 export const DEFAULT_MIN_SYSTEM_RESULTS = 2;
 export const DEFAULT_SYSTEM_SEARCH_TOP_K = 10;

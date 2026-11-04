@@ -1,1 +1,15 @@
 node_modules
+
+# CDK build output (may contain synthesized templates with account IDs)
+cdk.out/
+
+# Environment / secrets — never commit
+.env
+**/.env*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# One-time migration scripts — run locally, not part of the deployable package
+scripts/

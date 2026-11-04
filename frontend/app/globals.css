@@ -1,26 +1,113 @@
 @import "tailwindcss";
 
+/* Configure dark mode to activate via .dark class on <html> */
+@variant dark (&:where(.dark, .dark *));
+
+/* ── Theme-sensitive CSS variables ───────────────────────────────────────
+   All inline styles use var(--c-...) so they respond automatically when
+   AppearanceContext toggles the .dark class on <html>.
+────────────────────────────────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Backgrounds */
+  --c-bg-page:      #F7F7F7;
+  --c-bg-card:      #FFFFFF;
+  --c-bg-alt:       #F9FAFB;
+  --c-bg-subtle:    #F3F4F6;
+
+  /* Active / selected states */
+  --c-active-bg:    #EFF6FF;
+  --c-active-icon:  #DBEAFE;
+  --c-selected-row: #F5F9FF;
+
+  /* Text */
+  --c-text-1:       #111827;
+  --c-text-2:       #374151;
+  --c-text-3:       #6B7280;
+  --c-text-4:       #9CA3AF;
+  --c-text-heading: #1E2939;
+  --c-text-sub:     #6A7282;
+  --c-text-muted:   #99A1AF;
+  --c-text-dark:    #202938;
+  --c-text-muted2:  #6C7380;
+  --c-text-btn:     #4A5565;
+
+  /* Borders */
+  --c-border-1:     #E5E7EB;
+  --c-border-2:     #D1D5DB;
+  --c-border-3:     #F3F4F6;
+  --c-border-row:   #F3F4F6;
+  --c-border-clear: #E3E6EB;
+  --c-chip-border:  #BFDBFE;
+
+  /* Status badge colours */
+  --c-status-green-bg:  #F0FDF4;
+  --c-status-green:     #15803D;
+  --c-status-red-bg:    #FEF2F2;
+  --c-status-red:       #DC2626;
+  --c-status-amber-bg:  #FFF7ED;
+  --c-status-amber:     #D97706;
+
+  /* Active-item text colour (nav selected state) */
+  --c-active-text:      #0E5EA1;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+html.dark {
+  /* Backgrounds */
+  --c-bg-page:      #0f172a;
+  --c-bg-card:      #1e293b;
+  --c-bg-alt:       #253347;
+  --c-bg-subtle:    #2d3748;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Active / selected states */
+  --c-active-bg:    #1e3a5f;
+  --c-active-icon:  #1a3050;
+  --c-selected-row: #1a2a40;
+
+  /* Text */
+  --c-text-1:       #f1f5f9;
+  --c-text-2:       #e2e8f0;
+  --c-text-3:       #94a3b8;
+  --c-text-4:       #64748b;
+  --c-text-heading: #f1f5f9;
+  --c-text-sub:     #94a3b8;
+  --c-text-muted:   #64748b;
+  --c-text-dark:    #f1f5f9;
+  --c-text-muted2:  #94a3b8;
+  --c-text-btn:     #e2e8f0;
+
+  /* Borders */
+  --c-border-1:     #334155;
+  --c-border-2:     #475569;
+  --c-border-3:     #1e293b;
+  --c-border-row:   #334155;
+  --c-border-clear: #334155;
+  --c-chip-border:  #2a4a70;
+
+  /* Status badge colours — muted tones for dark backgrounds */
+  --c-status-green-bg:  #052e16;
+  --c-status-green:     #4ade80;
+  --c-status-red-bg:    #450a0a;
+  --c-status-red:       #f87171;
+  --c-status-amber-bg:  #431407;
+  --c-status-amber:     #fb923c;
+
+  /* Active-item text — light blue for contrast on dark active bg */
+  --c-active-text:      #93c5fd;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--c-bg-page);
+  color: var(--c-text-1);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
+
+/* Text size — sets the root rem base so all Tailwind rem units scale */
+html.text-size-small  { font-size: 13px; }
+html.text-size-medium { font-size: 16px; }
+html.text-size-large  { font-size: 19px; }
+
+/* OTP — hide number spinners */
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; }

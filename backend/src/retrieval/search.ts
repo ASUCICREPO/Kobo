@@ -110,19 +110,45 @@ export async function runSearches(
     topK: systemTopK,
   });
 
-  // 3. Sector search: skipped entirely for the system-only scope (enabled
-  //    sectors resolved to empty), otherwise filtered to folder = sector and,
-  //    for the restricted scope, to sector IN enabledSectors. topK is the
-  //    effective maxResults (Requirements 3.3, 3.4, 3.5).
-  const sectorFilter = buildSectorFilter(resolved);
-  const sectorRaw =
-    sectorFilter === null
-      ? []
-      : await vectorStore.query({
-          vector,
-          filter: sectorFilter,
-          topK: resolved.effectiveMaxResults,
-        });
+  // 3. Sector search: single-pass (one setting or none) or multi-pass (multiple
+  //    settings). Multi-pass runs one search per setting in parallel and merges
+  //    the results, deduplicating by id (highest score wins).
+  const settings = resolved.settings;
+  let sectorRaw: VectorQueryResult[];
+
+  if (settings && settings.length > 1) {
+    // Multi-pass: run one sector search per setting in parallel, then merge.
+    const passes = await Promise.all(
+      settings.map((setting) => {
+        const filter = buildSectorFilterForSetting(resolved, setting);
+        if (filter === null) return Promise.resolve<VectorQueryResult[]>([]);
+        return vectorStore.query({ vector, filter, topK: resolved.effectiveMaxResults });
+      }),
+    );
+    // Deduplicate across passes — keep the copy with the lowest distance
+    // (highest similarity) when the same chunk appears in multiple passes.
+    const byId = new Map<string, VectorQueryResult>();
+    for (const pass of passes) {
+      for (const r of pass) {
+        const existing = byId.get(r.id);
+        if (!existing || r.distance < existing.distance) {
+          byId.set(r.id, r);
+        }
+      }
+    }
+    sectorRaw = Array.from(byId.values());
+  } else {
+    // Single-pass (existing path).
+    const sectorFilter = buildSectorFilter(resolved);
+    sectorRaw =
+      sectorFilter === null
+        ? []
+        : await vectorStore.query({
+            vector,
+            filter: sectorFilter,
+            topK: resolved.effectiveMaxResults,
+          });
+  }
 
   // 4. Convert each raw distance to a similarity so higher means more relevant.
   return {
@@ -155,22 +181,46 @@ async function embedQuery(
 }
 
 /**
- * Build the sector-search filter from the resolved sector scope, or `null`
- * when the sector search must be skipped:
- *
- * - `system-only` => `null` (no sector search at all).
- * - `all`         => `{ folder: 'sector' }` (every sector; no `$in`).
- * - `restricted`  => `{ folder: 'sector', sector: { $in: sectors } }`.
+ * Build the sector-search filter for single-pass retrieval.
+ * Uses the first entry in `resolved.settings` (if any) as the setting filter.
  */
 function buildSectorFilter(resolved: ResolvedRetrievalInput): VectorQueryFilter | null {
   const scope = resolved.sectorScope;
+  const firstSetting = resolved.settings?.[0];
+  const settingFilter = firstSetting ? { $in: [firstSetting, 'any'] } : undefined;
+
   switch (scope.kind) {
     case 'system-only':
       return null;
     case 'all':
-      return { folder: 'sector' };
+      return settingFilter
+        ? { folder: 'sector', setting: settingFilter }
+        : { folder: 'sector' };
     case 'restricted':
-      return { folder: 'sector', sector: { $in: scope.sectors } };
+      return settingFilter
+        ? { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter }
+        : { folder: 'sector', sector: { $in: scope.sectors } };
+  }
+}
+
+/**
+ * Build the sector-search filter for one pass in multi-pass retrieval,
+ * always including `'any'`-setting documents alongside the target setting.
+ */
+function buildSectorFilterForSetting(
+  resolved: ResolvedRetrievalInput,
+  setting: string,
+): VectorQueryFilter | null {
+  const scope = resolved.sectorScope;
+  const settingFilter = { $in: [setting, 'any'] };
+
+  switch (scope.kind) {
+    case 'system-only':
+      return null;
+    case 'all':
+      return { folder: 'sector', setting: settingFilter };
+    case 'restricted':
+      return { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter };
   }
 }
 

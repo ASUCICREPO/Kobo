@@ -179,5 +179,9 @@ function toResultItem(chunk: ScoredChunk): ResultItem {
     source: metadata.source,
     heading: metadata.heading,
     score: chunk.score,
+    setting: metadata.setting,
+    programme: metadata.programme,
+    topics: metadata.topics,
+    year: metadata.year,
   };
 }

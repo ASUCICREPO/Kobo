@@ -20,7 +20,10 @@ import { load as loadYaml } from 'js-yaml';
 import type { ManifestRow } from '../types';
 
 /** The Manifest columns, in the canonical order. */
-const MANIFEST_COLUMNS = ['file', 'folder', 'sector', 'type', 'source'] as const;
+const MANIFEST_COLUMNS = [
+  'file', 'folder', 'sector', 'type', 'source',
+  'setting', 'programme', 'topics', 'year',
+] as const;
 
 /** Allowed values for the `folder` column. */
 const FOLDER_VALUES: ReadonlyArray<ManifestRow['folder']> = ['system', 'sector'];
@@ -29,6 +32,9 @@ const FOLDER_VALUES: ReadonlyArray<ManifestRow['folder']> = ['system', 'sector']
 const TYPE_VALUES: ReadonlyArray<ManifestRow['type']> = [
   'questionnaire',
   'guidance',
+  'standards',
+  'reference',
+  'inspection',
 ];
 
 /**
@@ -167,6 +173,10 @@ function normalizeRow(
     sector: '',
     type: '',
     source: '',
+    setting: '',
+    programme: '',
+    topics: '',
+    year: '',
   };
 
   for (const column of MANIFEST_COLUMNS) {
@@ -197,6 +207,10 @@ function normalizeRow(
     sector: values.sector,
     type: values.type,
     source: values.source,
+    setting: values.setting,
+    programme: values.programme,
+    topics: values.topics,
+    year: values.year,
   };
 }
 

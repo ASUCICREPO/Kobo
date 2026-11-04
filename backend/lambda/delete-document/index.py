@@ -1,0 +1,91 @@
+import json
+import boto3
+import os
+
+dynamodb = boto3.resource('dynamodb')
+s3 = boto3.client('s3')
+s3vectors = boto3.client('s3vectors')
+
+
+def create_response(status_code: int, body: dict) -> dict:
+    return {
+        'statusCode': status_code,
+        'headers': {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+            'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+        },
+        'body': json.dumps(body),
+    }
+
+
+def lambda_handler(event, context):
+    try:
+        table_name         = os.environ.get('TABLE_NAME')
+        bucket_name        = os.environ.get('BUCKET_NAME')
+        vector_bucket_name = os.environ.get('VECTOR_BUCKET_NAME')
+        index_name         = os.environ.get('INDEX_NAME')
+
+        if not all([table_name, bucket_name, vector_bucket_name, index_name]):
+            raise ValueError('Missing required environment variables')
+
+        document_id = event.get('pathParameters', {}).get('id')
+        if not document_id:
+            return create_response(400, {'error': 'Document ID is required'})
+
+        table = dynamodb.Table(table_name)
+
+        # Get document record
+        response = table.get_item(Key={'documentId': document_id})
+        item = response.get('Item')
+        if not item:
+            return create_response(404, {'error': f'Document {document_id} not found'})
+
+        errors = []
+
+        # 1. Delete from S3
+        try:
+            s3.delete_object(Bucket=bucket_name, Key=item['s3Key'])
+        except Exception as e:
+            errors.append(f'S3 delete failed: {str(e)}')
+            print(f'S3 delete error: {str(e)}')
+
+        # 2. Delete vectors from S3 Vectors
+        # Vectors are keyed as <documentId-without-.md>:<chunk-index>
+        # List all vectors for this document then delete them
+        try:
+            file_id = document_id.replace('.md', '')
+            # List vectors with this prefix
+            list_resp = s3vectors.list_vectors(
+                vectorBucketName=vector_bucket_name,
+                indexName=index_name,
+                returnMetadata=False,
+            )
+            all_vectors = list_resp.get('vectors', [])
+            doc_keys = [v['key'] for v in all_vectors if v['key'].startswith(f'{file_id}:')]
+
+            if doc_keys:
+                s3vectors.delete_vectors(
+                    vectorBucketName=vector_bucket_name,
+                    indexName=index_name,
+                    keys=doc_keys,
+                )
+        except Exception as e:
+            errors.append(f'Vector delete failed: {str(e)}')
+            print(f'Vector delete error: {str(e)}')
+
+        # 3. Delete from DynamoDB
+        table.delete_item(Key={'documentId': document_id})
+
+        result = {'deleted': document_id}
+        if errors:
+            result['warnings'] = errors
+
+        return create_response(200, result)
+
+    except ValueError as e:
+        return create_response(400, {'error': str(e)})
+    except Exception as e:
+        print(f'Error deleting document: {str(e)}')
+        return create_response(500, {'error': 'Internal server error'})
