@@ -9,6 +9,21 @@ interface RequestOptions {
   skipAuth?: boolean;
 }
 
+/** Decode the JWT payload and check the `exp` claim against the current time. */
+function isTokenExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(
+      atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+    ) as { exp?: number };
+    // Add a 30-second buffer so we refresh slightly before hard expiry
+    return typeof payload.exp === 'number'
+      ? payload.exp < Math.floor(Date.now() / 1000) + 30
+      : true;
+  } catch {
+    return true; // treat unparseable token as expired
+  }
+}
+
 /** Attempt to get a fresh ID token using the stored refresh token. Returns true on success. */
 async function tryRefreshToken(): Promise<boolean> {
   const refreshToken = typeof window !== 'undefined'
@@ -59,11 +74,25 @@ export async function apiRequest<T = unknown>(
   };
 
   if (!skipAuth) {
-    const token = getIdToken();
+    let token = getIdToken();
     if (!token) {
       signOut();
       throw new Error('Not authenticated');
     }
+
+    // If the JWT is already expired (or about to expire), try refreshing
+    // BEFORE making the request. This avoids the "Failed to fetch" scenario
+    // where API Gateway returns a 401 without CORS headers and the browser
+    // misreports it as a network error.
+    if (isTokenExpired(token)) {
+      const refreshed = await tryRefreshToken();
+      if (!refreshed) {
+        signOut(); // clears tokens + redirects to /login
+        throw new Error('Session expired. Please log in again.');
+      }
+      token = getIdToken()!;
+    }
+
     headers['Authorization'] = `Bearer ${token}`;
   }
 
