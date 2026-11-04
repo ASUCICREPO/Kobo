@@ -1,61 +1,313 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useRef, KeyboardEvent, ClipboardEvent, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import KoboLogo from '../components/KoboLogo';
-import OtpInput from '../components/OtpInput';
+import Image from 'next/image';
+import { confirmForgotPassword, forgotPassword } from '../lib/auth';
 
-export default function VerifyPage() {
-  const router = useRouter();
-  const [otp, setOtp] = useState<string[]>(Array(6).fill(''));
-  const [loading, setLoading] = useState(false);
+/* ── Card style matching verify.png Figma ── */
+const CARD: React.CSSProperties = {
+  boxSizing: 'border-box',
+  width: '446px',
+  background: '#FFFFFF',
+  border: '1px solid #D4D4D8',
+  borderRadius: '16px',
+  padding: '32px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '24px',
+};
 
-  const handleVerify = () => {
-    setLoading(true);
-    // Stub — navigate to documents
-    setTimeout(() => {
-      router.push('/documents');
-    }, 800);
+const INPUT: React.CSSProperties = {
+  boxSizing: 'border-box',
+  width: '100%',
+  height: '48px',
+  padding: '0 14px',
+  border: '1px solid #D4D4D8',
+  borderRadius: '10px',
+  fontFamily: 'Inter, sans-serif',
+  fontWeight: 400,
+  fontSize: '15px',
+  lineHeight: '24px',
+  color: '#18181B',
+  background: '#FAFAFA',
+  outline: 'none',
+};
+
+/* ── OTP box component ── */
+function OtpBoxes({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const handleKeyDown = (i: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (value[i]) {
+        const next = [...value];
+        next[i] = '';
+        onChange(next);
+      } else if (i > 0) {
+        refs.current[i - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && i > 0) {
+      refs.current[i - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && i < 5) {
+      refs.current[i + 1]?.focus();
+    }
   };
 
-  const handleResend = () => {
-    setOtp(Array(6).fill(''));
-    console.log('Resend code requested');
+  const handleChange = (i: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const char = e.target.value.replace(/\D/g, '').slice(-1);
+    const next = [...value];
+    next[i] = char;
+    onChange(next);
+    if (char && i < 5) refs.current[i + 1]?.focus();
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const digits = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!digits) return;
+    const next = Array(6).fill('');
+    digits.split('').forEach((d, idx) => { next[idx] = d; });
+    onChange(next);
+    const lastFilled = Math.min(digits.length, 5);
+    refs.current[lastFilled]?.focus();
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F7F7] dark:bg-[#0f172a] flex flex-col items-center justify-center px-4">
-      <KoboLogo height={36} className="mb-8" />
+    /* Code boxes: 56×56px each, 9px gap, border #D4D4D8, radius 10px */
+    <div style={{ display: 'flex', flexDirection: 'row', gap: '9px' }}>
+      {value.map((digit, i) => (
+        <input
+          key={i}
+          ref={el => { refs.current[i] = el; }}
+          type="text"
+          inputMode="numeric"
+          maxLength={1}
+          value={digit}
+          onChange={handleChange(i)}
+          onKeyDown={handleKeyDown(i)}
+          onPaste={handlePaste}
+          style={{
+            boxSizing: 'border-box',
+            width: '56px', height: '56px',
+            border: `1px solid ${digit ? '#4893EC' : '#D4D4D8'}`,
+            borderRadius: '10px',
+            background: '#FFFFFF',
+            fontFamily: 'Inter, sans-serif', fontWeight: 600,
+            fontSize: '24px', lineHeight: '32px',
+            color: '#18181B',
+            textAlign: 'center',
+            outline: 'none',
+          }}
+          onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
+          onBlur={e => (e.currentTarget.style.borderColor = digit ? '#4893EC' : '#D4D4D8')}
+        />
+      ))}
+    </div>
+  );
+}
 
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-8 w-full max-w-[400px]">
-        <h1 className="text-2xl font-bold text-gray-900 mb-1">Verify your email</h1>
-        <p className="text-sm text-gray-500 mb-6">Enter the 6-digit code sent to your email.</p>
+/* ── Page ── */
+export default function VerifyPage() {
+  const router       = useRouter();
+  const params       = useSearchParams();
+  const email        = params.get('email') ?? '';
+  const isReset      = params.get('mode') === 'reset';
 
-        <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 mb-3">
-            Verification code
-          </label>
-          <OtpInput value={otp} onChange={setOtp} length={6} />
+  const [code, setCode]           = useState(Array(6).fill(''));
+  const [newPassword, setNewPw]   = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [resending, setResending] = useState(false);
+  const [error, setError]         = useState('');
+  const [success, setSuccess]     = useState(false);
+
+  const codeStr   = code.join('');
+  const codeReady = codeStr.length === 6;
+  const canSubmit = isReset
+    ? codeReady && newPassword.length >= 8 && newPassword === confirmPw
+    : codeReady;
+
+  const handleSubmit = async () => {
+    if (!canSubmit) return;
+    setError('');
+    setLoading(true);
+    try {
+      if (isReset) {
+        await confirmForgotPassword(email, codeStr, newPassword);
+        setSuccess(true);
+        setTimeout(() => router.push('/login'), 2000);
+      } else {
+        // Future: handle signup email verification here
+        router.push('/documents');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!email || resending) return;
+    setResending(true);
+    setError('');
+    try {
+      await forgotPassword(email);
+      setCode(Array(6).fill(''));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to resend code');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  /* Success state */
+  if (success) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#F7F7F7', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '25px' }}>
+        <Image src="/kobo-logo.png" alt="KoboToolbox" width={251} height={36} priority />
+        <div style={{ ...CARD, alignItems: 'center', textAlign: 'center' }}>
+          <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#F0FDF4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="#15803D" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: '#18181B', margin: 0 }}>
+              Password reset
+            </h1>
+            <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: '#6B7280', margin: 0 }}>
+              Your password has been reset. Redirecting to login…
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      minHeight: '100vh', background: '#F7F7F7',
+      display: 'flex', flexDirection: 'column',
+      alignItems: 'center', justifyContent: 'center',
+      gap: '25px',
+    }}>
+      {/* Logo: 251×36px */}
+      <Image src="/kobo-logo.png" alt="KoboToolbox" width={251} height={36} priority />
+
+      {/* Verification code card: 446×auto, padding 32px, gap 24px */}
+      <div style={CARD}>
+
+        {/* Header */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: '#18181B', margin: 0 }}>
+            {isReset ? 'Reset your password' : 'Verify your email'}
+          </h1>
+          <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: '#6B7280', margin: 0 }}>
+            Enter the 6-digit code sent to your email.
+          </p>
         </div>
 
-        <button
-          onClick={handleVerify}
-          disabled={loading || otp.some(d => !d)}
-          className="w-full bg-[#4A8EDB] hover:bg-[#3b7cc9] disabled:opacity-60 text-white font-semibold py-3 rounded-lg transition-colors mb-4"
-        >
-          {loading ? 'Verifying...' : 'Verify code'}
-        </button>
+        {/* Error */}
+        {error && (
+          <div style={{
+            padding: '12px 14px', borderRadius: '10px',
+            background: '#FEF2F2', border: '1px solid #FECACA',
+            fontFamily: 'Inter', fontSize: '14px', color: '#DC2626',
+          }}>
+            {error}
+          </div>
+        )}
 
-        <div className="text-center space-y-2">
+        {/* Code entry */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+            Verification code
+          </label>
+          <OtpBoxes value={code} onChange={setCode} />
+        </div>
+
+        {/* New password fields — only shown in reset mode */}
+        {isReset && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+                New password
+              </label>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={e => setNewPw(e.target.value)}
+                placeholder="At least 8 characters"
+                style={INPUT}
+                onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
+                onBlur={e => (e.currentTarget.style.borderColor = '#D4D4D8')}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+                Confirm new password
+              </label>
+              <input
+                type="password"
+                value={confirmPw}
+                onChange={e => setConfirmPw(e.target.value)}
+                placeholder="Re-enter your new password"
+                style={{
+                  ...INPUT,
+                  borderColor: confirmPw && confirmPw !== newPassword ? '#DC2626' : '#D4D4D8',
+                }}
+                onFocus={e => (e.currentTarget.style.borderColor = confirmPw !== newPassword ? '#DC2626' : '#4893EC')}
+                onBlur={e => (e.currentTarget.style.borderColor = confirmPw && confirmPw !== newPassword ? '#DC2626' : '#D4D4D8')}
+              />
+              {confirmPw && confirmPw !== newPassword && (
+                <span style={{ fontFamily: 'Inter', fontSize: '13px', color: '#DC2626' }}>
+                  Passwords do not match
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Actions: verify button + resend + back to login */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Verify / Reset button: 382×50px, bg #4893EC, radius 10px */}
           <button
-            onClick={handleResend}
-            className="text-sm text-[#4A8EDB] hover:underline"
+            onClick={handleSubmit}
+            disabled={!canSubmit || loading}
+            style={{
+              width: '100%', height: '50px',
+              background: !canSubmit || loading ? '#A5C8F5' : '#4893EC',
+              border: 'none', borderRadius: '10px',
+              fontFamily: 'Inter', fontWeight: 600, fontSize: '16px', lineHeight: '24px',
+              color: '#FFFFFF',
+              cursor: !canSubmit || loading ? 'not-allowed' : 'pointer',
+            }}
           >
-            Didn&apos;t receive a code? Resend code
+            {loading ? 'Please wait…' : isReset ? 'Reset password' : 'Verify code'}
           </button>
-          <div>
-            <Link href="/login" className="text-sm text-[#4A8EDB] hover:underline">
+
+          {/* Resend code: Inter 500 14px #2563EB, centered */}
+          <div style={{ textAlign: 'center' }}>
+            <button
+              onClick={handleResend}
+              disabled={resending}
+              style={{
+                background: 'none', border: 'none', cursor: resending ? 'default' : 'pointer',
+                fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px',
+                color: '#2563EB', textDecoration: resending ? 'none' : 'underline',
+                opacity: resending ? 0.6 : 1,
+              }}
+            >
+              {resending ? 'Sending…' : "Didn't receive a code? Resend code"}
+            </button>
+          </div>
+
+          {/* Back to login: Inter 500 14px #2563EB, centered */}
+          <div style={{ textAlign: 'center' }}>
+            <Link href="/login" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#2563EB', textDecoration: 'none' }}>
               Back to login
             </Link>
           </div>
