@@ -36,56 +36,49 @@ def lambda_handler(event, context):
 
         table = dynamodb.Table(table_name)
 
-        # Get document record
+        # ── Step 1: Fetch the document record ────────────────────────────
         response = table.get_item(Key={'documentId': document_id})
         item = response.get('Item')
         if not item:
             return create_response(404, {'error': f'Document {document_id} not found'})
 
-        errors = []
+        # ── Step 2: Delete vectors from S3 Vectors ───────────────────────
+        # This is checked first because a failed vector deletion would leave
+        # the document's chunks in the index — queries would still return
+        # results from a "deleted" document.
+        file_id = document_id.replace('.md', '')
+        list_resp = s3vectors.list_vectors(
+            vectorBucketName=vector_bucket_name,
+            indexName=index_name,
+            returnMetadata=False,
+        )
+        all_vectors = list_resp.get('vectors', [])
+        doc_keys = [v['key'] for v in all_vectors if v['key'].startswith(f'{file_id}:')]
 
-        # 1. Delete from S3
-        try:
-            s3.delete_object(Bucket=bucket_name, Key=item['s3Key'])
-        except Exception as e:
-            errors.append(f'S3 delete failed: {str(e)}')
-            print(f'S3 delete error: {str(e)}')
-
-        # 2. Delete vectors from S3 Vectors
-        # Vectors are keyed as <documentId-without-.md>:<chunk-index>
-        # List all vectors for this document then delete them
-        try:
-            file_id = document_id.replace('.md', '')
-            # List vectors with this prefix
-            list_resp = s3vectors.list_vectors(
+        if doc_keys:
+            s3vectors.delete_vectors(
                 vectorBucketName=vector_bucket_name,
                 indexName=index_name,
-                returnMetadata=False,
+                keys=doc_keys,
             )
-            all_vectors = list_resp.get('vectors', [])
-            doc_keys = [v['key'] for v in all_vectors if v['key'].startswith(f'{file_id}:')]
+            print(f'Deleted {len(doc_keys)} vector(s) for document {document_id}')
+        else:
+            print(f'No vectors found for document {document_id} — skipping vector deletion')
 
-            if doc_keys:
-                s3vectors.delete_vectors(
-                    vectorBucketName=vector_bucket_name,
-                    indexName=index_name,
-                    keys=doc_keys,
-                )
-        except Exception as e:
-            errors.append(f'Vector delete failed: {str(e)}')
-            print(f'Vector delete error: {str(e)}')
+        # ── Step 3: Delete the file from S3 ─────────────────────────────
+        s3.delete_object(Bucket=bucket_name, Key=item['s3Key'])
+        print(f'Deleted S3 object: {item["s3Key"]}')
 
-        # 3. Delete from DynamoDB
+        # ── Step 4: Delete the DynamoDB record ──────────────────────────
+        # This is last — if earlier steps fail, the record stays and the
+        # admin can see the document is still present and retry.
         table.delete_item(Key={'documentId': document_id})
+        print(f'Deleted DynamoDB record for document {document_id}')
 
-        result = {'deleted': document_id}
-        if errors:
-            result['warnings'] = errors
-
-        return create_response(200, result)
+        return create_response(200, {'deleted': document_id})
 
     except ValueError as e:
         return create_response(400, {'error': str(e)})
     except Exception as e:
         print(f'Error deleting document: {str(e)}')
-        return create_response(500, {'error': 'Internal server error'})
+        return create_response(500, {'error': f'Deletion failed: {str(e)}'})
