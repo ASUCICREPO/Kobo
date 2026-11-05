@@ -270,7 +270,7 @@ export class KoboAdminStack extends cdk.Stack {
       },
     );
     documentsBucket.grantDelete(deleteDocumentLambda);
-    documentsTable.grantWriteData(deleteDocumentLambda);
+    documentsTable.grantReadWriteData(deleteDocumentLambda);  // needs GetItem to fetch s3Key before deleting
     deleteDocumentLambda.addToRolePolicy(s3VectorsWritePolicy);
 
     // ── Lambda: trigger-sync ────────────────────────────────────────────
