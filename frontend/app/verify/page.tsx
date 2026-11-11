@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, KeyboardEvent, ClipboardEvent, useEffect } from 'react';
+import { useState, useRef, KeyboardEvent, ClipboardEvent, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -109,7 +109,7 @@ function OtpBoxes({ value, onChange }: { value: string[]; onChange: (v: string[]
 }
 
 /* ── Page ── */
-export default function VerifyPage() {
+function VerifyForm() {
   const router       = useRouter();
   const params       = useSearchParams();
   const email        = params.get('email') ?? '';
@@ -314,5 +314,14 @@ export default function VerifyPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/* useSearchParams() must sit under a Suspense boundary for static prerendering. */
+export default function VerifyPage() {
+  return (
+    <Suspense fallback={null}>
+      <VerifyForm />
+    </Suspense>
   );
 }
