@@ -12,7 +12,6 @@ import type { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { createConfig } from './config/config';
 import { createEmbeddingProvider } from './embedding/embedding-provider';
 import { S3VectorStore } from './vectorstore/s3-vector-store';
-import { setupIndex } from './vectorstore/setup-index';
 import { createRetrievalFunction, type RetrievalFunction } from './retrieval/retrieval-function';
 import type { RetrievalInput } from './types';
 
@@ -29,7 +28,6 @@ async function getRetrievalFunction(): Promise<RetrievalFunction> {
     indexName:        process.env.INDEX_NAME!,
   });
 
-  await setupIndex(vectorStore, config);
   retrievalFn = createRetrievalFunction({ config, embeddingProvider, vectorStore });
   return retrievalFn;
 }
