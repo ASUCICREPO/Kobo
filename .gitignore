@@ -113,3 +113,6 @@ backend/scripts/
 # Client-provided data files — contain real WASH data, keep local only
 docs/client-docs/
 docs/data/
+
+# Client-facing evaluation comparison — contains test case details, keep local only
+docs/evaluation/query-comparison.html
