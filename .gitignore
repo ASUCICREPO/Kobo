@@ -84,6 +84,8 @@ backend/src/evaluation-input.csv
 
 # Evaluation_Output contains text from Kobo documents — keep the whole output folder local
 output/
+# Local-only unit and live tests (not handed off with the repo)
+backend/test/
 # --- end Kobo RAG Phase 1 ---
 
 # TEMP: Phase 1 manifest (Kobo file names and classifications). Remove this line to commit it.
