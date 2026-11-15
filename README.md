@@ -9,7 +9,7 @@ The retrieval pipeline runs as local TypeScript scripts with AWS SSO credentials
 - **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned.
 - **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
 
-The source documents belong to Kobo and are **not in this repository**. The knowledge base already exists in the Kobo sandbox account, so you do not need them to run queries.
+The source documents belong to Kobo and are **not in this repository**. Queries need a populated knowledge base: either one that already exists in your AWS account, or one you build yourself with the ingestion steps in "Rebuilding the knowledge base" below, which require the documents.
 
 ## Input and output
 
@@ -77,7 +77,7 @@ Because the ranking is purely by embedding similarity, a bare keyword or a parap
 ## Prerequisites
 
 - Node.js 20 or later (the web app in `frontend/` needs 20.9 or later) and npm
-- AWS CLI v2 with SSO access to the Kobo sandbox account
+- AWS CLI v2 with SSO access to your AWS account
 - Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
 
 ## Setup
