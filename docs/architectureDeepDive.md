@@ -18,7 +18,7 @@ The system has three parts.
 - **Admin.** Kobo team admins use a web app to upload, view and delete documents, change their own settings, and try queries on the Search page. Each upload starts a sync. The app is hosted on AWS Amplify.
 - **Ingestion.** A sync turns the uploaded documents into searchable passages: it splits each document into chunks, embeds them and stores the vectors.
 
-The knowledge base has two tiers. Records in the **system** tier hold always-on question-design guidance and are searched on every request. Records in a **sector** tier (for example `wash`) hold sector knowledge and are searched only for the sector the caller names.
+The knowledge base has two tiers. Records in the **system** tier hold always-on question-design guidance and are searched on every request. They come from one document, the Questionnaire Methodology Reference. Records in a **sector** tier (for example `wash`) hold sector knowledge and are searched only for the sector the caller names.
 
 ---
 

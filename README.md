@@ -22,7 +22,7 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned.
+- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. Only the command-line ingestion script (`ingest.ts`) can load it. Documents uploaded through the admin web app or `POST /documents` always go to the sector folder.
 - **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
 
 The source documents belong to Kobo and are **not in this repository**.
@@ -67,7 +67,7 @@ The local `query` command and the review step call the retrieval function direct
 |---|---|
 | `id` | Stable passage ID: file ID plus a zero-padded position, for example `jmp-service-ladders:0015`. |
 | `text` | The passage itself. Response options, codes and skip logic stay inside it as a markdown table. |
-| `folder` | `system` (always-on guidance) or `sector`. |
+| `folder` | `system` (always-on guidance, taken from the Questionnaire Methodology Reference) or `sector`. |
 | `sector` | `system` or the sector name, for example `wash`. |
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection`. |
 | `source` | Readable title of the source document. |
@@ -107,6 +107,8 @@ aws sso login --profile <your-profile>
 ```
 
 Set these in every new terminal (they are per terminal). `KOBO_RAG_BUCKET` is optional: if it is not set, the scripts use the default bucket name defined as `DEFAULT_BUCKET_NAME` in `backend/src/entrypoint-support.ts`. Set it to use your own S3 Vectors bucket.
+
+The default bucket is `kobo-rag-knowledge`. The deployed admin system (the API and the web app) uses a different bucket, `kobo-rag-admin`. Documents loaded with these scripts into the default bucket are therefore not visible to `POST /retrieve`. Set `KOBO_RAG_BUCKET` to `kobo-rag-admin` to read or write the deployed knowledge base, and take care not to overwrite it by accident.
 
 ```powershell
 $env:AWS_PROFILE = "<your-profile>"

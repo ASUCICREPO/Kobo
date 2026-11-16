@@ -70,6 +70,8 @@ The menu on the left has four items: **Documents**, **Upload knowledge**, **Sear
 
 The page shows when the knowledge base was last updated, or that it has not been synced yet. If something is missing, the page tells you: "Please select a file first" or "Document name is required". Choose **Cancel** to leave without uploading.
 
+Documents uploaded here are always added as sector knowledge. You cannot add the always-on system guidance (the Questionnaire Methodology Reference) from the app. A developer loads it with the command-line ingestion script.
+
 ---
 
 ### Step 3: Check That the Document Is Ready
@@ -96,7 +98,7 @@ Use **Search knowledge** to check what the knowledge base returns for a question
 
 1. Enter your question or topic in **Query**.
 2. Choose a **Setting** and a **Sector**. You cannot search until you have entered a query and chosen both.
-3. Set **Max results**, the number of passages to return. The most it returns is 30.
+3. Set **Max results**, the number of passages to return. The search page accepts 1 to 20.
 4. Run the search. The matching passages are listed, best match first.
 
 If nothing matches, the page says "No chunks matched. Try a different query or setting." Choose **Clear** to start again.

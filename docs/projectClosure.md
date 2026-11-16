@@ -223,7 +223,7 @@ The [Architecture Deep Dive](./architectureDeepDive.md) describes each flow in d
 
 ##### Feature 1: Two-tier retrieval
 
-The system tier holds question-design guidance that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. The two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
+The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference, that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. The two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
 
 ##### Feature 2: Filters by sector and survey setting
 

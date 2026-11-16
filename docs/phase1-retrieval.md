@@ -22,7 +22,8 @@ Question generation and survey assembly are done by Kobo's AI form builder agent
 Documents are organized into tiers:
 
 - **System folder** — mandatory ethical / question-design guidance. Always searched, cannot
-  be disabled.
+  be disabled. Its content is the Questionnaire Methodology Reference
+  (`questionnaire-methodology-reference.md`), the only document in this folder.
 - **Sector folders** — optional, sector-specific knowledge (e.g. WASH). Enabled by default,
   can be disabled per query.
 
@@ -108,7 +109,7 @@ Settings (with Phase 1 starting values):
 
 - **Region** - set `AWS_REGION` (for example `us-west-2`).
 - **Credentials** - standard AWS credentials (an SSO profile through `AWS_PROFILE`, or environment variables) with access to Bedrock (embeddings) and S3 Vectors.
-- **Vector bucket** - set `KOBO_RAG_BUCKET` to your S3 Vectors bucket. It is optional: if it is not set, the scripts use the default bucket name defined as `DEFAULT_BUCKET_NAME` in `backend/src/entrypoint-support.ts`. The setup step creates the bucket and index if they do not exist.
+- **Vector bucket** - set `KOBO_RAG_BUCKET` to your S3 Vectors bucket. It is optional: if it is not set, the scripts use the default bucket name defined as `DEFAULT_BUCKET_NAME` in `backend/src/entrypoint-support.ts`. The default is `kobo-rag-knowledge`, while the deployed admin system and its `POST /retrieve` route use `kobo-rag-admin`. Set `KOBO_RAG_BUCKET=kobo-rag-admin` to work on the deployed knowledge base. The setup step creates the bucket and index if they do not exist.
 
 Other optional environment variables:
 

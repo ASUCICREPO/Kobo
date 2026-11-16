@@ -105,7 +105,7 @@ Embeds the query, searches the always-on system tier and the requested sector, a
 |--------------|-------------|
 | `id` | Stable passage ID: the file name without its extension, a colon, and a zero-padded position |
 | `text` | The passage itself. Response options, codes and skip logic stay inside the text. |
-| `folder` | `system` for the always-on guidance, or `sector` |
+| `folder` | `system` for the always-on guidance (passages from the Questionnaire Methodology Reference), or `sector` |
 | `sector` | `system` or the sector name |
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
 | `source` | The title of the source document |
@@ -213,6 +213,8 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 ```
 
 The response contains the whole saved record. `uploadedBy` is taken from the token's email claim.
+
+Documents saved through this route are always indexed in the sector folder (`folder = sector`). There is no field to choose the system folder. The always-on system guidance is loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
 
 **Errors:** `400` with `Missing required fields: [...]`.
 
