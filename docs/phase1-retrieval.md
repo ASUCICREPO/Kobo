@@ -1,11 +1,11 @@
-﻿# Phase 1 — RAG Knowledge Retrieval
+# Phase 1 — RAG Knowledge Retrieval
 
 A short, self-contained note on the Phase 1 knowledge-retrieval component for KoboToolbox's
 AI form builder. This does not depend on the internal spec documents.
 
 ## What Phase 1 does
 
-Phase 1 is a local-run component (no HTTP API, admin UI, or auth — those are Phase 2). It has
+Phase 1 is a local-run component: retrieval, ingestion and review run as scripts using AWS credentials, with no HTTP API in front of them (the repository also holds the admin infrastructure and web app described in the README). It has
 three parts:
 
 - **Retrieval function** — given a query, optional enabled sectors, and an optional max
@@ -22,14 +22,14 @@ Question generation and survey assembly are done by Kobo's AI form builder agent
 Documents are organized into tiers:
 
 - **System folder** — mandatory ethical / question-design guidance. Always searched, cannot
-  be disabled.
+  be disabled. Its content is the Questionnaire Methodology Reference
+  (`questionnaire-methodology-reference.md`), the only document in this folder.
 - **Sector folders** — optional, sector-specific knowledge (e.g. WASH). Enabled by default,
   can be disabled per query.
 
-Each document has a type:
+Each document has a type, set in the manifest and stored with each chunk as `docType`. The allowed values are `questionnaire`, `guidance`, `standards`, `reference` and `inspection`.
 
-- **questionnaire** — survey/question instruments and inspection forms.
-- **guidance** — standards, definitions, indicators, methodology references.
+Each document can also carry optional tags from the manifest: `setting` (the survey setting, for example household, school, health-facility, emergency, provider or any), `programme` (for example JMP, MICS7, Sphere, WHO or SMOSS), `topics` and `year`.
 
 The type decides which subfolder a document belongs to; it does not change how the document is
 chunked.
@@ -51,7 +51,7 @@ Each chunk is stored with a stable ID of the form `fileId:zero-padded-index`.
 2. Embed the query with the configured embedding model (the same model used for ingestion).
 3. Run **two** vector searches:
    - one restricted to the **system** folder (so the system floor is always available),
-   - one restricted to the **enabled sectors** (skipped if no sectors are enabled).
+   - one restricted to the **enabled sectors** (skipped if no sectors are enabled) and, if settings are given, to those settings plus documents tagged `any`.
 4. Convert the vector-store distance to a similarity score (higher is better).
 5. Reserve a guaranteed minimum number of system results (the "system floor"), exempt from the
    relevance threshold.
@@ -62,10 +62,11 @@ Each chunk is stored with a stable ID of the form `fileId:zero-padded-index`.
 Enabled-sectors semantics: omitted = all sectors; empty list = system only; a list = just
 those sectors.
 
+Settings semantics: omitted = no setting filter; one entry = that setting; several entries = one sector search per setting, merged (a chunk found more than once keeps its best score). Documents tagged `any` are always included. The system search is not filtered by setting.
+
 ## Request and response format
 
-Request: a query string, an optional list of enabled sectors, an optional max result count
-(default: 6, hard cap: 30).
+Request: a query string, a sector and a list of settings (all required), and an optional max result count (default: 10, hard cap: 30; both are configurable, see Configuration below). The local scripts call the retrieval function directly, which also accepts a list of enabled sectors in place of one sector, and treats settings as optional. The README has the full input table.
 
 Response: an object `{ "results": [ ... ] }` where each result has a uniform shape:
 
@@ -75,10 +76,14 @@ Response: an object `{ "results": [ ... ] }` where each result has a uniform sha
   "text": "the chunk text (question wording, options, skip logic, etc.)",
   "folder": "system | sector",
   "sector": "wash",
-  "docType": "questionnaire | guidance",
+  "docType": "questionnaire | guidance | standards | reference | inspection",
   "source": "document name",
   "heading": "section heading or location",
-  "score": 0.72
+  "score": 0.72,
+  "setting": "household",
+  "programme": "JMP",
+  "topics": "water,sanitation",
+  "year": "2018"
 }
 ```
 
@@ -95,32 +100,38 @@ Settings (with Phase 1 starting values):
 - Index name — derived from the embedding model + dimension. Changing the model means a new
   index and a re-run of ingestion.
 - Chunking — min 200 chars, max 2000 chars, overlap 200 chars.
-- Results — default 6, hard cap 30.
+- Results — default 10, hard cap 30. Configurable: change `DEFAULT_MAX_RESULTS` and `DEFAULT_MAX_RESULTS_HARD_CAP` in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. A request can also set its own `maxResults` up to the hard cap. The `POST /retrieve` route applies its own default of 10, set in `backend/src/lambda-retrieve.ts`.
 - System floor — minimum 2 system results.
 - System search top-K — 10.
 - Minimum relevance threshold — provisional 0.3, to be tuned after the first review output.
 
 ## AWS setup
 
-- **Region** — set the AWS region (e.g. `AWS_REGION=us-east-1`).
-- **Credentials** — provide standard AWS credentials (environment variables or a profile) with
-  access to Bedrock (embeddings) and S3 Vectors.
-- **Vector bucket** — set the S3 Vectors bucket via an environment variable (e.g.
-  `KOBO_VECTOR_BUCKET=<your-bucket>`). The setup step creates the bucket and index if they do
-  not exist.
+- **Region** - set `AWS_REGION` (for example `us-west-2`).
+- **Credentials** - standard AWS credentials (an SSO profile through `AWS_PROFILE`, or environment variables) with access to Bedrock (embeddings) and S3 Vectors.
+- **Vector bucket** - set `KOBO_RAG_BUCKET` to your S3 Vectors bucket. It is optional: if it is not set, the scripts use the default bucket name defined as `DEFAULT_BUCKET_NAME` in `backend/src/entrypoint-support.ts`. The default is `kobo-rag-knowledge`, while the deployed admin system and its `POST /retrieve` route use `kobo-rag-admin`. Set `KOBO_RAG_BUCKET=kobo-rag-admin` to work on the deployed knowledge base. The setup step creates the bucket and index if they do not exist.
 
-(Exact env var names are confirmed when the entry points are built — see "planned" below.)
+Other optional environment variables:
 
-## How to run (planned — confirm when entry points are built)
+| Variable | Used by | Meaning |
+|---|---|---|
+| `KOBO_RAG_DATA_DIR` | ingest | Folder with the source documents (default: `data/` at the repository root) |
+| `KOBO_RAG_MANIFEST` | ingest | Manifest CSV (default: `backend/manifest.csv`) |
+| `KOBO_RAG_EVAL_INPUT` | review | Evaluation input CSV (default: `evaluation-input.csv` in `backend/`) |
+| `KOBO_RAG_EVAL_OUTPUT` | review | Evaluation output CSV (default: `backend/output/evaluation-output.csv`) |
 
-These commands are planned and will be finalized when the local entry points exist:
+## How to run
 
-- **Ingest** — load the manifest's documents into the vector store:
-  `npm run ingest` _(planned)_
-- **Review** — run the test queries and write the Evaluation_Output CSV:
-  `npm run review` _(planned)_
-- **Query** — run one ad-hoc query and print the result JSON:
-  `npm run query -- "<text>" [--sectors a,b] [--max N]` _(planned)_
+Run these from the `backend/` folder after `npm install`. There are no npm scripts for them; use `npx ts-node`.
+
+- **Ingest** - load the manifest's documents into the vector store:
+  `npx ts-node src/ingest.ts`
+- **Review** - run the test queries and write the Evaluation_Output CSV, plus a JSON file with the full results:
+  `npx ts-node src/review.ts`
+- **Query** - run one ad-hoc query and print the result JSON:
+  `npx ts-node src/query.ts "<text>" [--sectors a,b | --sectors none | --system-only] [--max N]`
+
+The README has the full setup steps.
 
 ## Sample data
 
@@ -128,11 +139,9 @@ The sample knowledge base comes from **Kobo** and is **not committed** to this r
 the provided documents locally under `data/` (the folder is git-ignored). A manifest classifies
 each file by folder, sector, and type.
 
-## Deferred to Phase 2
+## Limitations and what is not included
 
-- HTTP API (API Gateway / Function URL) and the optional MCP adapter.
-- Admin UI for uploading, viewing, deleting, and editing documents.
-- Ingestion status tracking and document classification UI.
-- Request authentication / authorization and multi-tenant isolation.
-- Incremental update/delete of changed documents (Phase 1 re-ingests by recreating the index).
-- Repeated-run consistency testing and embedding-model comparison.
+- There is no MCP adapter in this repository.
+- These scripts are not an API. The repository also has an API Gateway route `/retrieve` backed by a retrieve Lambda; the README describes it and this document does not.
+- The local ingestion script replaces records by ID. It does not delete old chunks when a changed file produces fewer chunks, so those stale chunks stay until the index is recreated and the documents are re-ingested.
+- The minimum relevance threshold (0.3) is provisional and should be tuned after reviewing real output.

@@ -1,199 +1,331 @@
-# [INSERT_PROJECT_NAME] APIs
+# Kobo Knowledge Retrieval and Admin APIs
 
-This document provides comprehensive API documentation for [INSERT_PROJECT_NAME].
+This document describes the REST API of the Kobo knowledge retrieval and admin system. It covers the retrieval route that Kobo's form builder calls, and the routes the admin web app uses to manage documents, syncs and settings.
 
 ---
 
 ## Overview
 
-[INSERT_API_OVERVIEW - Brief description of what the APIs do and their purpose]
+The API is an Amazon API Gateway REST API with one stage, `prod`. All routes accept and return JSON.
+
+| Group | Routes | Purpose |
+|-------|--------|---------|
+| Retrieval | `POST /retrieve` | Find the most relevant passages for a query |
+| Documents | `GET /documents`, `POST /documents`, `POST /documents/upload-url`, `DELETE /documents/{id}` | Upload, list and delete knowledge documents |
+| Sync | `POST /sync`, `GET /sync/status` | Turn uploaded documents into searchable passages |
+| Settings | `GET /settings`, `PUT /settings` | Read and update the signed-in user's preferences |
+
+The architecture behind these routes is described in the [Architecture Deep Dive](./architectureDeepDive.md).
 
 ---
 
 ## Base URL
 
 ```
-https://[INSERT_API_ID].execute-api.[INSERT_REGION].amazonaws.com/[INSERT_STAGE]/
+https://<api-id>.execute-api.<region>.amazonaws.com/prod
 ```
 
-> **[PLACEHOLDER]** Replace with your actual API Gateway endpoint after deployment
+The stack prints the address as the `ApiUrl` output after deployment. The output ends with a slash. In this document `<api-url>` means that value **without** the trailing slash, so a route is written as `<api-url>/retrieve`.
 
-**Example:**
+**Example (placeholder):**
 ```
-https://xxxxxxxxxx.execute-api.us-east-1.amazonaws.com/prod/
+https://example.execute-api.us-west-2.amazonaws.com/prod
 ```
 
 ---
 
 ## Authentication
 
-[INSERT_AUTHENTICATION_METHOD - Describe how API requests should be authenticated]
+Every route requires a valid Amazon Cognito token. API Gateway checks it with a Cognito authorizer before the request reaches any code.
+
+1. Sign in to the Cognito user pool with the app client ID, using the `USER_PASSWORD_AUTH` flow. The response contains an ID token, an access token and a refresh token.
+2. Send the **ID token** as a bearer token in the `Authorization` header.
+
+There are no roles or groups. Any user in the pool can call every route. Self-sign-up is off, so an administrator creates each user (see the [Deployment Guide](./deploymentGuide.md)). The stack has no API key and no machine-to-machine client, so a system that calls `/retrieve` signs in as a Cognito user.
+
+The stack does not set token lifetimes, so Cognito's defaults apply. When a token expires, use the refresh token to get a new one, or sign in again.
 
 ### Headers Required
+
 | Header | Description | Required |
 |--------|-------------|----------|
-| `[INSERT_HEADER_1]` | [INSERT_DESCRIPTION] | Yes/No |
-| `[INSERT_HEADER_2]` | [INSERT_DESCRIPTION] | Yes/No |
-| `Content-Type` | `application/json` | Yes |
+| `Authorization` | `Bearer <id-token>` | Yes |
+| `Content-Type` | `application/json` | Yes, for requests with a body |
 
 ---
 
-## 1) [INSERT_API_GROUP_1_NAME - e.g., "Chat Endpoints"]
+## 1) Retrieval
 
-[INSERT_GROUP_DESCRIPTION - Brief description of this group of endpoints]
+### POST /retrieve - Find relevant passages
+
+Embeds the query, searches the always-on system tier and the requested sector, and returns the best passages. The pipeline is described in the Architecture Deep Dive.
+
+**Request body**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `query` | string | Yes | The question or topic text. Must not be empty. |
+| `sector` | string | Yes | One sector name, for example `wash`. |
+| `settings` | string[] | Yes | A non-empty list of survey settings, for example `["household"]`. Documents tagged `any` are always included. One entry runs one search. Several entries run one search per setting and merge the results. |
+| `maxResults` | number | No | How many passages to return. Default 10. The most the API will return is 30. |
+
+**Example request**
+```json
+{
+  "query": "how do I ask about the main source of drinking water",
+  "sector": "wash",
+  "settings": ["household"],
+  "maxResults": 10
+}
+```
+
+**Success response: `200`**
+```json
+{
+  "results": [
+    {
+      "id": "jmp-core-questions-household-surveys-2018:0004",
+      "text": "### W1. Main drinking water source ...",
+      "folder": "sector",
+      "sector": "wash",
+      "docType": "questionnaire",
+      "source": "JMP Core Questions for Household Surveys 2018",
+      "heading": "W1. Main drinking water source",
+      "score": 0.61,
+      "setting": "household",
+      "programme": "JMP",
+      "topics": "water,sanitation",
+      "year": "2018"
+    }
+  ]
+}
+```
+
+| Result field | Description |
+|--------------|-------------|
+| `id` | Stable passage ID: the file name without its extension, a colon, and a zero-padded position |
+| `text` | The passage itself. Response options, codes and skip logic stay inside the text. |
+| `folder` | `system` for the always-on guidance (passages from the Questionnaire Methodology Reference), or `sector` |
+| `sector` | `system` or the sector name |
+| `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
+| `source` | The title of the source document |
+| `heading` | The section the passage comes from |
+| `score` | Similarity to the query, from 0 to 1. Higher is better. |
+| `setting`, `programme`, `topics`, `year` | Tags saved with the document. Any of them can be empty. |
+
+Results are sorted from highest to lowest score, with ties broken by `id`. The two best system passages are always included, and passages from other tiers below the minimum score are left out, so the list can be shorter than `maxResults` or empty.
+
+**Errors**
+
+| Status | Message |
+|--------|---------|
+| `400` | `query is required and must be a non-empty string` |
+| `400` | `settings is required and must be a non-empty array, e.g. ["household"]` |
+| `400` | `sector is required and must be a non-empty string, e.g. "wash"` |
+| `500` | The retrieval failed. If the query could not be embedded, the message says so. |
+
+The query text is never written to logs.
 
 ---
 
-#### POST /[INSERT_ENDPOINT_1] — [INSERT_BRIEF_DESCRIPTION]
+## 2) Documents
 
-- **Purpose**: [INSERT_DETAILED_PURPOSE]
+### GET /documents - List documents
 
-- **Request body**:
+Returns every document record, newest first.
+
+**Success response: `200`**
 ```json
 {
-  "[INSERT_FIELD_1]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]",
-  "[INSERT_FIELD_2]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]",
-  "[INSERT_FIELD_3]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]"
+  "documents": [
+    {
+      "documentId": "my-file.md",
+      "filename": "my-file.md",
+      "sector": "wash",
+      "setting": "household",
+      "programme": "JMP",
+      "docType": "questionnaire",
+      "topics": "water,sanitation",
+      "year": "2018",
+      "source": "JMP",
+      "s3Key": "documents/<uuid>-my-file.md",
+      "fileSize": 12345,
+      "uploadedBy": "admin@example.com",
+      "uploadedAt": "2026-01-01T12:00:00+00:00",
+      "syncStatus": "SYNCED",
+      "lastSyncedAt": "2026-01-01T12:05:00.000Z"
+    }
+  ],
+  "count": 1
 }
 ```
 
-- **Example request**:
+`syncStatus` is `PENDING`, `SYNCING`, `SYNCED` or `FAILED`. A failed document also has an `errorMessage`.
+
+### POST /documents/upload-url - Get an upload URL
+
+Returns a presigned URL for uploading one file straight to S3. The URL is valid for five minutes.
+
+**Request body**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `filename` | string | Yes | The file name, up to 255 characters. Path parts are removed. |
+| `contentType` | string | No | The file's content type. Default `application/octet-stream`. |
+
+The file type must be one of `.docx`, `.md`, `.pdf`, `.pptx`, `.txt` or `.xlsx`.
+
+**Success response: `200`**
 ```json
 {
-  "[INSERT_FIELD_1]": "[INSERT_EXAMPLE_VALUE]",
-  "[INSERT_FIELD_2]": "[INSERT_EXAMPLE_VALUE]"
+  "uploadUrl": "https://<bucket>.s3.<region>.amazonaws.com/documents/<uuid>-my-file.md?<signature>",
+  "s3Key": "documents/<uuid>-my-file.md"
 }
 ```
 
-- **Response**:
+**Errors:** `400` with `filename is required`, `Invalid filename`, `Filename too long`, or `File type not allowed. Supported: ...`.
+
+Upload the file with an HTTP `PUT` to `uploadUrl`, using the same `Content-Type` you sent in the request. Then register the document with `POST /documents`.
+
+### POST /documents - Save document details
+
+Registers an uploaded file. The new record starts with `syncStatus` set to `PENDING`.
+
+**Request body**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `documentId` | string | Yes | The record's key. The web app uses the file name. |
+| `filename` | string | Yes | The file name |
+| `sector` | string | Yes | The sector, for example `wash` |
+| `setting` | string | Yes | The survey setting, for example `household` |
+| `programme` | string | Yes | The programme or document name |
+| `docType` | string | Yes | One of `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
+| `topics` | string | Yes | Comma-separated topics, for example `water,sanitation` |
+| `year` | string | Yes | The publication year |
+| `source` | string | Yes | The source name shown in results |
+| `s3Key` | string | Yes | The `s3Key` returned by the upload URL route |
+| `fileSize` | number | No | The file size in bytes |
+
+**Success response: `201`**
 ```json
-{
-  "[INSERT_RESPONSE_FIELD_1]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]",
-  "[INSERT_RESPONSE_FIELD_2]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]"
-}
+{ "document": { "documentId": "my-file.md", "syncStatus": "PENDING", "uploadedBy": "admin@example.com", "uploadedAt": "2026-01-01T12:00:00+00:00" } }
 ```
 
-- **Example response**:
+The response contains the whole saved record. `uploadedBy` is taken from the token's email claim.
+
+Documents saved through this route are always indexed in the sector folder (`folder = sector`). There is no field to choose the system folder. The always-on system guidance is loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
+
+**Errors:** `400` with `Missing required fields: [...]`.
+
+### DELETE /documents/{id} - Delete a document
+
+Deletes the document's vectors, its file in S3 and its record, in that order. Use the URL-encoded `documentId` as `{id}`.
+
+**Success response: `200`**
 ```json
-{
-  "[INSERT_RESPONSE_FIELD_1]": "[INSERT_EXAMPLE_VALUE]",
-  "[INSERT_RESPONSE_FIELD_2]": "[INSERT_EXAMPLE_VALUE]"
-}
+{ "deleted": "my-file.md" }
 ```
 
-- **Status codes**:
-  - `200 OK` - [INSERT_SUCCESS_DESCRIPTION]
-  - `400 Bad Request` - [INSERT_ERROR_DESCRIPTION]
-  - `500 Internal Server Error` - [INSERT_ERROR_DESCRIPTION]
+**Errors:** `400` if the ID is missing, `404` with `Document <id> not found`, and `500` with `Deletion failed: <reason>`.
 
 ---
 
-#### GET /[INSERT_ENDPOINT_2] — [INSERT_BRIEF_DESCRIPTION]
+## 3) Sync
 
-- **Purpose**: [INSERT_DETAILED_PURPOSE]
+### POST /sync - Start a sync
 
-- **Query parameters**:
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `[INSERT_PARAM_1]` | [INSERT_TYPE] | Yes/No | [INSERT_DESCRIPTION] |
-| `[INSERT_PARAM_2]` | [INSERT_TYPE] | Yes/No | [INSERT_DESCRIPTION] |
+Creates a sync job and queues it. The ingestion function then processes every document that is `PENDING`. The request has no body. The web app calls this after each upload.
 
-- **Example request**:
-```
-GET /[INSERT_ENDPOINT]?[INSERT_PARAM_1]=[INSERT_VALUE]&[INSERT_PARAM_2]=[INSERT_VALUE]
+**Success response: `202`**
+```json
+{ "jobId": "<uuid>", "status": "PENDING", "filesTotal": 3 }
 ```
 
-- **Response**:
+### GET /sync/status - Check a sync
+
+| Query parameter | Type | Required | Description |
+|-----------------|------|----------|-------------|
+| `jobId` | string | No | A job ID returned by `POST /sync` |
+
+With `jobId`, the route returns that job:
+
 ```json
 {
-  "[INSERT_RESPONSE_FIELD]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]"
+  "jobId": "<uuid>",
+  "status": "COMPLETED",
+  "filesTotal": 3,
+  "filesProcessed": 3,
+  "createdAt": "2026-01-01T12:00:00+00:00",
+  "completedAt": "2026-01-01T12:05:00.000Z",
+  "errorMessage": null
 }
 ```
 
+`status` is `PENDING`, `RUNNING` or `COMPLETED`. If the job does not exist, the route returns `404`.
+
+Without `jobId`, the route returns the most recent completed sync, or `{ "lastSync": null }` if none has completed:
+
+```json
+{ "lastSync": { "jobId": "<uuid>", "completedAt": "2026-01-01T12:05:00.000Z", "filesTotal": 3, "filesProcessed": 3 } }
+```
+
+Sync job records are removed automatically after 7 days.
+
 ---
 
-## 2) [INSERT_API_GROUP_2_NAME - e.g., "Document Endpoints"]
+## 4) Settings
 
-[INSERT_GROUP_DESCRIPTION]
+Each user has one settings record, keyed by their Cognito user ID.
 
----
+### GET /settings - Read settings
 
-#### POST /[INSERT_ENDPOINT_3] — [INSERT_BRIEF_DESCRIPTION]
-
-- **Purpose**: [INSERT_DETAILED_PURPOSE]
-
-- **Request body**:
+**Success response: `200`**
 ```json
 {
-  "[INSERT_FIELD]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]"
+  "settings": {
+    "theme": "light",
+    "textSize": "medium",
+    "fullName": "",
+    "email": "",
+    "organization": "",
+    "role": "Administrator"
+  }
 }
 ```
 
-- **Response**:
+These are the defaults, returned until the user saves something. `role` is a fixed label and does not change what the user can do.
+
+### PUT /settings - Update settings
+
+**Request body:** any of `theme`, `textSize`, `fullName`, `email` and `organization`. Other fields are ignored.
+
 ```json
-{
-  "[INSERT_RESPONSE_FIELD]": "[INSERT_TYPE] - [INSERT_DESCRIPTION]"
-}
+{ "theme": "dark", "fullName": "Example Admin" }
 ```
 
----
-
-#### DELETE /[INSERT_ENDPOINT_4] — [INSERT_BRIEF_DESCRIPTION]
-
-- **Purpose**: [INSERT_DETAILED_PURPOSE]
-
-- **Path parameters**:
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `[INSERT_PARAM]` | [INSERT_TYPE] | [INSERT_DESCRIPTION] |
-
-- **Response**:
+**Success response: `200`**
 ```json
-{
-  "message": "string - Success/error message"
-}
+{ "updated": ["theme", "fullName"] }
 ```
 
----
-
-## 3) [INSERT_API_GROUP_3_NAME - e.g., "Admin Endpoints"]
-
-[INSERT_GROUP_DESCRIPTION]
-
----
-
-#### [INSERT_HTTP_METHOD] /[INSERT_ENDPOINT] — [INSERT_BRIEF_DESCRIPTION]
-
-- **Purpose**: [INSERT_DETAILED_PURPOSE]
-
-- **Request/Response**: [INSERT_DETAILS]
+**Errors:** `400` with `No valid fields to update`.
 
 ---
 
 ## Response Format
 
-All API responses follow this general structure:
-
-### Success Response
-```json
-{
-  "statusCode": 200,
-  "body": {
-    "[INSERT_DATA_FIELD]": "[INSERT_DATA]"
-  }
-}
-```
+Successful responses return the JSON shown for each route. There is no wrapper object.
 
 ### Error Response
+
+Errors from the Lambdas return a JSON object with an `error` message:
+
 ```json
-{
-  "statusCode": "[INSERT_ERROR_CODE]",
-  "error": {
-    "message": "[INSERT_ERROR_MESSAGE]",
-    "code": "[INSERT_ERROR_CODE_STRING]"
-  }
-}
+{ "error": "query is required and must be a non-empty string" }
 ```
+
+Authorization failures are returned by API Gateway before any code runs, so they carry no message from this system.
 
 ---
 
@@ -201,86 +333,114 @@ All API responses follow this general structure:
 
 | Code | Name | Description |
 |------|------|-------------|
-| `400` | Bad Request | [INSERT_DESCRIPTION] |
-| `401` | Unauthorized | [INSERT_DESCRIPTION] |
-| `403` | Forbidden | [INSERT_DESCRIPTION] |
-| `404` | Not Found | [INSERT_DESCRIPTION] |
-| `429` | Too Many Requests | [INSERT_DESCRIPTION] |
-| `500` | Internal Server Error | [INSERT_DESCRIPTION] |
+| `400` | Bad Request | A required field is missing or a value is not accepted |
+| `401` | Unauthorized | The token is missing, invalid or expired |
+| `403` | Forbidden | The authorizer denied the request |
+| `404` | Not Found | The document or sync job does not exist |
+| `429` | Too Many Requests | API Gateway's request limits were exceeded |
+| `500` | Internal Server Error | The request failed inside the system. For `/retrieve`, this includes a failure to embed the query. |
 
 ---
 
 ## Rate Limiting
 
-[INSERT_RATE_LIMITING_DETAILS - Describe any rate limits on the API]
-
-- **Requests per second**: [INSERT_LIMIT]
-- **Requests per day**: [INSERT_LIMIT]
-- **Burst limit**: [INSERT_LIMIT]
+The stack does not configure throttling, usage plans or API keys. API Gateway's default limits for the AWS account and region apply. Retrieval and ingestion also call Amazon Bedrock, which has its own request quotas.
 
 ---
 
 ## SDK / Client Examples
 
 ### JavaScript/TypeScript
+
 ```typescript
-// [INSERT_EXAMPLE_CODE]
-const response = await fetch('[INSERT_API_URL]/[INSERT_ENDPOINT]', {
+// 1. Sign in to Cognito and get an ID token
+const signIn = await fetch('https://cognito-idp.<region>.amazonaws.com/', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/x-amz-json-1.1',
+    'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
+  },
+  body: JSON.stringify({
+    AuthFlow: 'USER_PASSWORD_AUTH',
+    ClientId: '<client-id>',
+    AuthParameters: { USERNAME: '<admin-email>', PASSWORD: '<password>' },
+  }),
+});
+const idToken = (await signIn.json()).AuthenticationResult.IdToken;
+
+// 2. Retrieve passages
+const response = await fetch('<api-url>/retrieve', {
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
-    '[INSERT_AUTH_HEADER]': '[INSERT_AUTH_VALUE]'
+    Authorization: `Bearer ${idToken}`,
   },
   body: JSON.stringify({
-    [INSERT_REQUEST_BODY]
-  })
+    query: 'how do I ask about the main source of drinking water',
+    sector: 'wash',
+    settings: ['household'],
+  }),
 });
 
 const data = await response.json();
+console.log(data.results);
 ```
 
 ### Python
+
 ```python
-# [INSERT_EXAMPLE_CODE]
+import boto3
 import requests
 
+# 1. Sign in to Cognito and get an ID token
+cognito = boto3.client('cognito-idp', region_name='<region>')
+auth = cognito.initiate_auth(
+    AuthFlow='USER_PASSWORD_AUTH',
+    ClientId='<client-id>',
+    AuthParameters={'USERNAME': '<admin-email>', 'PASSWORD': '<password>'},
+)
+id_token = auth['AuthenticationResult']['IdToken']
+
+# 2. Retrieve passages
 response = requests.post(
-    '[INSERT_API_URL]/[INSERT_ENDPOINT]',
-    headers={
-        'Content-Type': 'application/json',
-        '[INSERT_AUTH_HEADER]': '[INSERT_AUTH_VALUE]'
-    },
+    '<api-url>/retrieve',
+    headers={'Authorization': f'Bearer {id_token}'},
     json={
-        '[INSERT_FIELD]': '[INSERT_VALUE]'
-    }
+        'query': 'how do I ask about the main source of drinking water',
+        'sector': 'wash',
+        'settings': ['household'],
+    },
 )
 
-data = response.json()
+print(response.json()['results'])
 ```
 
 ### cURL
+
 ```bash
-curl -X POST '[INSERT_API_URL]/[INSERT_ENDPOINT]' \
+curl -X POST '<api-url>/retrieve' \
   -H 'Content-Type: application/json' \
-  -H '[INSERT_AUTH_HEADER]: [INSERT_AUTH_VALUE]' \
+  -H 'Authorization: Bearer <id-token>' \
   -d '{
-    "[INSERT_FIELD]": "[INSERT_VALUE]"
+    "query": "how do I ask about the main source of drinking water",
+    "sector": "wash",
+    "settings": ["household"]
   }'
 ```
 
----
+On Windows PowerShell, use `curl.exe`, because `curl` is an alias for a different command.
 
-## Changelog
+### Upload a document
 
-| Version | Date | Changes |
-|---------|------|---------|
-| [INSERT_VERSION] | [INSERT_DATE] | [INSERT_CHANGES] |
+Uploading takes four calls, in this order:
+
+1. `POST /documents/upload-url` to get `uploadUrl` and `s3Key`.
+2. `PUT` the file to `uploadUrl`.
+3. `POST /documents` with the document's details and the `s3Key`.
+4. `POST /sync` to start processing.
 
 ---
 
 ## Support
 
-For API-related issues or questions:
-- [INSERT_SUPPORT_CHANNEL]
-- [INSERT_DOCUMENTATION_LINK]
-
+For deployment problems, see the Troubleshooting section of the [Deployment Guide](./deploymentGuide.md). For working on the code, see the [Development Guide](./developmentGuide.md).
