@@ -2,14 +2,30 @@
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-The retrieval pipeline runs as local TypeScript scripts with AWS SSO credentials (see the sections below). The repository also contains an admin web app and the AWS infrastructure behind it; see "What else is in this repository". See `docs/phase1-retrieval.md` for the retrieval design.
+The retrieval pipeline runs as local TypeScript scripts with AWS SSO credentials (see the sections below). The repository also contains an admin web app and the AWS infrastructure behind it; see "Repository Layout". See `docs/phase1-retrieval.md` for the retrieval design.
 
+## Architecture
+
+![Kobo architecture diagram](./docs/media/kobo_architecture.png)
+
+Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve Lambda embeds the query with Amazon Titan Text Embeddings V2 and searches Amazon S3 Vectors. Admins upload documents through a web app hosted on AWS Amplify. Each upload starts a sync that splits the documents into chunks, embeds them and stores the vectors. See the [Architecture Deep Dive](./docs/architectureDeepDive.md) for the components, flows and data model.
+
+## Features
+
+- A retrieval API that returns the most relevant passages for a query as JSON, with source, heading and score
+- A two-tier knowledge base: always-on question-design guidance, plus sector knowledge that callers choose per request
+- Filters by sector and by survey setting
+- Deterministic ordering, so the same query against an unchanged knowledge base returns the same results
+- An admin web app with sign-in, document upload, list and delete, a search page and user settings
+- Command-line scripts to ingest documents, run one query, and run a batch of queries into a review CSV
+- Configurable embedding model, chunk sizes, result limits and relevance threshold
+- Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
 - **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned.
 - **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
 
-The source documents belong to Kobo and are **not in this repository**. Queries need a populated knowledge base: either one that already exists in your AWS account, or one you build yourself with the ingestion steps in "Rebuilding the knowledge base" below, which require the documents.
+The source documents belong to Kobo and are **not in this repository**.
 
 ## Input and output
 
@@ -77,7 +93,7 @@ Because the ranking is purely by embedding similarity, a bare keyword or a parap
 ## Prerequisites
 
 - Node.js 20 or later (the web app in `frontend/` needs 20.9 or later) and npm
-- AWS CLI v2 with SSO access to your AWS account
+- AWS CLI v2 
 - Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
 
 ## Setup
@@ -110,7 +126,7 @@ Each result has the fields described above. Query text is never logged.
 
 ### Changing the default result count
 
-The default of 10 is a setting, not a fixed rule. A single request can ask for a different number with `maxResults` (or `--max N`), up to the hard cap. To change the defaults for everyone, edit `DEFAULT_MAX_RESULTS` (default) and `DEFAULT_MAX_RESULTS_HARD_CAP` (upper limit) in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. More results means more text for the form-builder agent to read, so a higher number raises the model cost per request.
+The default of 10 is a setting, not a fixed rule. A single request can ask for a different number with `maxResults` (or `--max N`), up to the hard cap. To change the defaults for everyone, edit `DEFAULT_MAX_RESULTS` (default) and `DEFAULT_MAX_RESULTS_HARD_CAP` (upper limit) in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. The `POST /retrieve` route applies its own default of 10 when a caller sends no `maxResults`. That number is set in `backend/src/lambda-retrieve.ts`, so change it there as well to change the API default. More results means more text for the form-builder agent to read, so a higher number raises the model cost per request.
 
 To see just the ranking:
 
@@ -152,15 +168,44 @@ Re-running overwrites records by ID. Set `KOBO_RAG_BUCKET` to your own bucket so
 - **Edits to a `.ts` file seem ignored:** delete stray compiled files with `Get-ChildItem src -Recurse -Include *.js,*.d.ts | Remove-Item`.
 - **Odd characters (`ΓÇö`) in the console:** a PowerShell display issue. The files themselves are UTF-8.
 
-## What else is in this repository
+## Repository Layout
 
-The sections above cover the retrieval pipeline. The repository also contains the following. Deployment steps for these are not written up yet (`docs/deploymentGuide.md` is still a template).
+```text
+backend/
+  bin/backend.ts               CDK app entry point
+  lib/kobo-admin-stack.ts      The AWS stack: Cognito, API Gateway, DynamoDB, SQS, S3, S3 Vectors and the Lambdas
+  lambda/<name>/index.py       Python Lambdas for the admin API, one folder per handler
+  src/                         Retrieval and ingestion code, the command-line scripts and the two Node.js Lambdas
+frontend/                      The admin web app (Next.js)
+docs/                          Documentation, the architecture diagram and evaluation notes
+```
 
-- **Admin infrastructure (`backend/lib/kobo-admin-stack.ts`, stack `KoboAdminStack`).** An AWS CDK stack with Cognito sign-in, DynamoDB tables for documents, settings and sync jobs, an SQS queue for sync jobs, an S3 vector bucket and index, an ingest Lambda and a retrieve Lambda (`backend/src/lambda-ingest.ts`, `backend/src/lambda-retrieve.ts`), nine Python Lambdas in `backend/lambda/`, and an API Gateway REST API. API paths: `/documents`, `/documents/upload-url`, `/documents/{id}`, `/sync`, `/sync/status`, `/retrieve` and `/settings`. The stack creates its own S3 vector bucket and index, separate from the bucket the local scripts use by default; the resource names are defined in the stack file. The retrieve route (`POST /retrieve`) takes the input fields described above and returns the JSON described above.
-- **Admin web app (`frontend/`).** A Next.js app with sign-in and password-reset pages, and signed-in pages for the document list, upload, search and settings.
-- **Evaluation notes (`docs/evaluation/`).** Results and findings from testing retrieval quality.
-- **`.kiro/`.** Agent definitions and steering files from the CIC project template.
+The API paths are `/documents`, `/documents/upload-url`, `/documents/{id}`, `/sync`, `/sync/status`, `/retrieve` and `/settings`. See the [API Documentation](./docs/APIDoc.md).
 
+## Deployment
+
+The backend is deployed with the AWS CDK (`npx cdk deploy KoboAdminStack`, run from `backend/`). The admin web app is built by AWS Amplify from the `main` branch, so merging to `main` deploys it. The [Deployment Guide](./docs/deploymentGuide.md) covers the prerequisites, creating the first admin user, setting the Amplify variables, verification and cleanup.
+
+## Documentation
+
+| Document | Audience | Purpose |
+| --- | --- | --- |
+| [User Guide](./docs/userGuide.md) | Administrators | Sign in, add and manage documents, search and settings |
+| [Deployment Guide](./docs/deploymentGuide.md) | Operators | Deploy, verify, troubleshoot and clean up |
+| [Development Guide](./docs/developmentGuide.md) | Developers | Local setup, workflow, conventions and checks |
+| [Modification Guide](./docs/modificationGuide.md) | Maintainers | Change the web app, API, retrieval settings and embedding model |
+| [API Documentation](./docs/APIDoc.md) | Integrators | Routes, requests, responses and errors |
+| [Architecture Deep Dive](./docs/architectureDeepDive.md) | Engineers | Components, flows, data model, security and decisions |
+| [Phase 1 retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
+| [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 
-Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the unit tests. They are kept out of the repository and are handed over separately.
+Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the unit tests. They are kept out of the repository.
+
+## Safety and Privacy
+
+The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token.
+
+## License
+
+This project is released under the MIT License. See [LICENSE](./LICENSE).

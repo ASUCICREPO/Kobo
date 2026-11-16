@@ -1,4 +1,4 @@
-﻿# Phase 1 — RAG Knowledge Retrieval
+# Phase 1 — RAG Knowledge Retrieval
 
 A short, self-contained note on the Phase 1 knowledge-retrieval component for KoboToolbox's
 AI form builder. This does not depend on the internal spec documents.
@@ -99,7 +99,7 @@ Settings (with Phase 1 starting values):
 - Index name — derived from the embedding model + dimension. Changing the model means a new
   index and a re-run of ingestion.
 - Chunking — min 200 chars, max 2000 chars, overlap 200 chars.
-- Results — default 10, hard cap 30. Configurable: change `DEFAULT_MAX_RESULTS` and `DEFAULT_MAX_RESULTS_HARD_CAP` in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. A request can also set its own `maxResults` up to the hard cap.
+- Results — default 10, hard cap 30. Configurable: change `DEFAULT_MAX_RESULTS` and `DEFAULT_MAX_RESULTS_HARD_CAP` in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. A request can also set its own `maxResults` up to the hard cap. The `POST /retrieve` route applies its own default of 10, set in `backend/src/lambda-retrieve.ts`.
 - System floor — minimum 2 system results.
 - System search top-K — 10.
 - Minimum relevance threshold — provisional 0.3, to be tuned after the first review output.
@@ -143,6 +143,4 @@ each file by folder, sector, and type.
 - There is no MCP adapter in this repository.
 - These scripts are not an API. The repository also has an API Gateway route `/retrieve` backed by a retrieve Lambda; the README describes it and this document does not.
 - The local ingestion script replaces records by ID. It does not delete old chunks when a changed file produces fewer chunks, so those stale chunks stay until the index is recreated and the documents are re-ingested.
-- Ranking uses embedding similarity only. There is no reranker or keyword matching, so a bare keyword or a paraphrase can rank the right passage lower than expected.
 - The minimum relevance threshold (0.3) is provisional and should be tuned after reviewing real output.
-- Repeated-run consistency testing and embedding-model comparison are not included.
