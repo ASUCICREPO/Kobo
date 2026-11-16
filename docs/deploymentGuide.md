@@ -259,8 +259,8 @@ Do not put the Amplify domain or any other deployment-specific URL into the repo
    - [ ] The admin user from [Create the First Admin User](#create-the-first-admin-user) can sign in.
    - [ ] The Documents page loads.
 3. **Check the document flow** with a small sample document:
-   - [ ] The upload completes, and the document appears in the list as pending.
-   - [ ] Starting a sync shows progress and ends in a final status.
+   - [ ] The upload completes, and the document appears in the Documents list.
+   - [ ] The upload starts a sync automatically. After you reload the Documents page, the document changes from Pending or Processing to Ready (or Failed).
    - [ ] The Search page returns results that relate to the document.
 4. **Check that sign-out works** and that a signed-out visit to a page redirects to `/login`.
 
@@ -339,7 +339,7 @@ npx cdk bootstrap aws://<account-id>/<region>
 **Symptoms**: A sync does not finish, or a document never leaves the pending state.
 
 **Solution**:
-- Look at the sync status in the admin app.
+- Reload the Documents page and check the document's status (Pending, Processing, Ready or Failed). The Upload page shows when the last sync completed.
 - Open the ingestion Lambda's log group in CloudWatch Logs and look for the error.
 - A sync message that fails three times is moved to the dead-letter queue. Check that queue for messages.
 - If the error mentions embedding, check that Amazon Titan Text Embeddings V2 is available to your account in the stack's region.
