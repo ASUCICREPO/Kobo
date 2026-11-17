@@ -116,7 +116,9 @@ export function resolveRetrievalInput(
       sectorScope: resolveSectorScope(input.enabledSectors),
       effectiveMaxResults: resolveMaxResults(input.maxResults, config),
       settings: input.settings && input.settings.length > 0
-        ? input.settings.map(s => s.trim()).filter(s => s.length > 0)
+        ? input.settings
+            .map(s => s.trim().toLowerCase())
+            .filter(s => s.length > 0)
         : undefined,
     },
   };
@@ -151,7 +153,7 @@ export function resolveSectorScope(enabledSectors: string[] | undefined): Sector
     if (typeof raw !== 'string') {
       continue;
     }
-    const sector = raw.trim();
+    const sector = raw.trim().toLowerCase();
     if (sector.length === 0 || seen.has(sector)) {
       continue;
     }

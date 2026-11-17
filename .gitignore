@@ -80,8 +80,6 @@ node_modules/
 
 # Evaluation_Output contains text from Kobo documents — keep the whole output folder local
 output/
-# Local-only unit and live tests (not handed off with the repo)
-backend/test/
 # Local AI-assistant tooling and configuration (not part of the handoff)
 .claude/
 .mcp.json
