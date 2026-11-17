@@ -25,8 +25,18 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// Local testing only: set DEV_API_PROXY_TARGET to the API URL and point NEXT_PUBLIC_API_URL at
+// http://localhost:3000/api-proxy. The deployed API only returns CORS headers for its Amplify URL,
+// so a browser on localhost cannot read its responses directly. Unset in production, so no rewrite exists.
+const devApiProxyTarget = process.env.DEV_API_PROXY_TARGET?.replace(/\/+$/, '');
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async rewrites() {
+    return devApiProxyTarget
+      ? [{ source: '/api-proxy/:path*', destination: `${devApiProxyTarget}/:path*` }]
+      : [];
+  },
   async headers() {
     return [
       {
