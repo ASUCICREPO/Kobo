@@ -2,14 +2,30 @@
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-Phase 1 runs as local TypeScript scripts with AWS SSO credentials. There is no API, admin UI or authentication yet (Phase 2). See `docs/phase1-retrieval.md` for the design.
+The retrieval pipeline runs as local TypeScript scripts with AWS SSO credentials (see the sections below). The repository also contains an admin web app and the AWS infrastructure behind it; see "Repository Layout". See `docs/phase1-retrieval.md` for the retrieval design.
 
+## Architecture
+
+![Kobo architecture diagram](./docs/media/kobo_architecture.png)
+
+Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve Lambda embeds the query with Amazon Titan Text Embeddings V2 and searches Amazon S3 Vectors. Admins upload documents through a web app hosted on AWS Amplify. Each upload starts a sync that splits the documents into chunks, embeds them and stores the vectors. See the [Architecture Deep Dive](./docs/architectureDeepDive.md) for the components, flows and data model.
+
+## Features
+
+- A retrieval API that returns the most relevant passages for a query as JSON, with source, heading and score
+- A two-tier knowledge base: always-on question-design guidance, plus sector knowledge that callers choose per request
+- Filters by sector and by survey setting
+- Deterministic ordering, so the same query against an unchanged knowledge base returns the same results
+- An admin web app with sign-in, document upload, list and delete, a search page and user settings
+- Command-line scripts to ingest documents, run one query, and run a batch of queries into a review CSV
+- Configurable embedding model, chunk sizes, result limits and relevance threshold
+- Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned.
+- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. Only the command-line ingestion script (`ingest.ts`) can load it. Documents uploaded through the admin web app or `POST /documents` always go to the sector folder.
 - **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
 
-The source documents belong to Kobo and are **not in this repository**. The knowledge base already exists in the Kobo sandbox account, so you do not need them to run queries.
+The source documents belong to Kobo and are **not in this repository**.
 
 ## Input and output
 
@@ -17,9 +33,12 @@ The source documents belong to Kobo and are **not in this repository**. The know
 
 | Field | Meaning |
 |---|---|
-| `query` | The question or topic text. Must not be empty. |
-| `enabledSectors` | Optional. Omitted means all sectors. An empty list means system guidance only. A list such as `["wash"]` means just those sectors. |
-| `maxResults` | Optional. Default 6, hard cap 30. |
+| `query` | Required. The question or topic text. Must not be empty. |
+| `sector` | Required. One sector name, for example `wash`. |
+| `settings` | Required. A non-empty list of survey settings, for example `["household"]`, `["school"]` or `["health-facility"]`. Documents tagged `any` are always included. One entry runs one filtered search. Several entries run one search per setting and merge the results, which suits broad questions that span settings. The always-on system guidance is not filtered by setting. |
+| `maxResults` | Optional. Default 10, hard cap 30. Both are configurable (see "Changing the default result count"). |
+
+The local `query` command and the review step call the retrieval function directly. It takes a list `enabledSectors` instead of `sector` (omitted means all sectors, an empty list means system guidance only), and `settings` is optional there.
 
 **Output:** an object with a `results` array, sorted from most to least relevant:
 
@@ -34,7 +53,11 @@ The source documents belong to Kobo and are **not in this repository**. The know
       "docType": "questionnaire",
       "source": "JMP Core Questions for Household Surveys 2018",
       "heading": "W1. Main drinking water source",
-      "score": 0.61
+      "score": 0.61,
+      "setting": "household",
+      "programme": "JMP",
+      "topics": "water,sanitation",
+      "year": "2018"
     }
   ]
 }
@@ -44,18 +67,22 @@ The source documents belong to Kobo and are **not in this repository**. The know
 |---|---|
 | `id` | Stable passage ID: file ID plus a zero-padded position, for example `jmp-service-ladders:0015`. |
 | `text` | The passage itself. Response options, codes and skip logic stay inside it as a markdown table. |
-| `folder` | `system` (always-on guidance) or `sector`. |
+| `folder` | `system` (always-on guidance, taken from the Questionnaire Methodology Reference) or `sector`. |
 | `sector` | `system` or the sector name, for example `wash`. |
-| `docType` | `questionnaire` or `guidance`. |
+| `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection`. |
 | `source` | Readable title of the source document. |
 | `heading` | The section the passage comes from. |
 | `score` | Similarity to the query, from 0 to 1. Higher is better. |
+| `setting` | The survey setting the document applies to, for example `household`, `school`, `health-facility`, `emergency`, `provider` or `any`. Empty if the manifest did not set it. |
+| `programme` | The programme or standard-setting body, for example JMP, MICS7, Sphere, WHO or SMOSS. Empty if not set. |
+| `topics` | Comma-separated subject topics, for example `water,sanitation,hygiene`. Empty if not set. |
+| `year` | Publication year, for example `2018`. Empty for undated documents. |
 
 ## How results are ranked
 
 1. **Chunking (at ingestion).** Each document is split at markdown headings. Pieces over 2,000 characters are split at natural boundaries (blank line, line break, sentence end) with 200 characters of overlap, and pieces under 200 characters are merged into a neighbour. A heading is never stored alone.
 2. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
-3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance.
+3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance. If `settings` is given, the sector search is limited to those settings plus documents tagged `any`. With several settings, one sector search runs per setting and the results are merged; a passage found more than once keeps its best score.
 4. **Score.** Similarity = 1 − cosine distance.
 5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules.
 6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
@@ -65,26 +92,28 @@ Because the ranking is purely by embedding similarity, a bare keyword or a parap
 
 ## Prerequisites
 
-- Node.js 18 or later and npm
-- AWS CLI v2 with SSO access to the Kobo sandbox account 
+- Node.js 20 or later (the web app in `frontend/` needs 20.9 or later) and npm
+- AWS CLI v2 
 - Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
 
 ## Setup
 
 ```powershell
-git clone https://github.com/ASUCICREPO/Kobo.git
-cd Kobo\backend
+git clone <repository-url>
+cd <repository-folder>\backend
 npm install
-aws configure sso --profile kobo
-aws sso login --profile kobo
+aws configure sso --profile <your-profile>
+aws sso login --profile <your-profile>
 ```
 
-Set these in every new terminal (they are per terminal):
+Set these in every new terminal (they are per terminal). `KOBO_RAG_BUCKET` is optional: if it is not set, the scripts use the default bucket name defined as `DEFAULT_BUCKET_NAME` in `backend/src/entrypoint-support.ts`. Set it to use your own S3 Vectors bucket.
+
+The default bucket is `kobo-rag-knowledge`. The deployed admin system (the API and the web app) uses a different bucket, `kobo-rag-admin`. Documents loaded with these scripts into the default bucket are therefore not visible to `POST /retrieve`. Set `KOBO_RAG_BUCKET` to `kobo-rag-admin` to read or write the deployed knowledge base, and take care not to overwrite it by accident.
 
 ```powershell
-$env:AWS_PROFILE = "kobo"
+$env:AWS_PROFILE = "<your-profile>"
 $env:AWS_REGION = "us-west-2"
-$env:KOBO_RAG_BUCKET = "<bucket-name>"   
+$env:KOBO_RAG_BUCKET = "<your-vector-bucket>"
 ```
 
 ## Ask a question
@@ -93,9 +122,13 @@ $env:KOBO_RAG_BUCKET = "<bucket-name>"
 npx ts-node src/query.ts "how do I ask about the main source of drinking water"
 ```
 
-Options: `--sectors wash` (only that sector), `--sectors none` or `--system-only` (system guidance only), `--max N` (default 6, maximum 30).
+Options: `--sectors wash` (only that sector), `--sectors none` or `--system-only` (system guidance only), `--max N` (default 10, maximum 30). There is no option for `settings` in this command; to try it, use the review CSV below or call the API.
 
 Each result has the fields described above. Query text is never logged.
+
+### Changing the default result count
+
+The default of 10 is a setting, not a fixed rule. A single request can ask for a different number with `maxResults` (or `--max N`), up to the hard cap. To change the defaults for everyone, edit `DEFAULT_MAX_RESULTS` (default) and `DEFAULT_MAX_RESULTS_HARD_CAP` (upper limit) in `backend/src/config/config.ts`, or pass `maxResultsDefault` / `maxResultsHardCap` to `createConfig()`. The `POST /retrieve` route applies its own default of 10 when a caller sends no `maxResults`. That number is set in `backend/src/lambda-retrieve.ts`, so change it there as well to change the API default. More results means more text for the form-builder agent to read, so a higher number raises the model cost per request.
 
 To see just the ranking:
 
@@ -106,10 +139,11 @@ To see just the ranking:
 ## Run a batch of questions (review step)
 
 1. Make a CSV with this header (only `query` is required; leave the rest blank):
-   `query,enabledSectors,expectedSource,marker,type,maxResults`
+   `query,enabledSectors,expectedSource,marker,maxResults,settings`
    - `enabledSectors`: blank = all sectors, `wash` = that sector only
    - `expectedSource` and `marker`: optional, used to score whether the expected document and question ID came back
-   - `maxResults`: blank uses the default of 6
+   - `maxResults`: blank uses the default of 10
+   - `settings`: optional, blank = no setting filter. For several, separate them with `;` or `|`, for example `household;school`
 2. Run:
 
 ```powershell
@@ -121,21 +155,59 @@ npx ts-node src/review.ts
 
 ## Rebuilding the knowledge base (only if you have Kobo's files)
 
-Needs the source markdown in `data/` and a `backend/manifest.csv` with columns `file,folder,sector,type,source`. Both are gitignored. Then:
+Needs the source markdown in `data/` and a `backend/manifest.csv` with the columns `file,folder,sector,type,source` and, optionally, `setting,programme,topics,year`. `type` must be one of `questionnaire`, `guidance`, `standards`, `reference` or `inspection`. Without `setting` values, a request that uses `settings` will not find those documents. Both files are gitignored. Then:
 
 ```powershell
 npx ts-node src/ingest.ts
 ```
 
-Re-running overwrites records by ID. Use a different `KOBO_RAG_BUCKET` so you do not touch the shared knowledge base.
+Re-running overwrites records by ID. Set `KOBO_RAG_BUCKET` to your own bucket so you do not overwrite an existing knowledge base.
 
 ## Troubleshooting
 
 - **"AWS_REGION must be set":** set the environment variables above in this terminal.
-- **Expired token or access denied:** run `aws sso login --profile kobo` again.
+- **Expired token or access denied:** run `aws sso login --profile <your-profile>` again.
 - **Edits to a `.ts` file seem ignored:** delete stray compiled files with `Get-ChildItem src -Recurse -Include *.js,*.d.ts | Remove-Item`.
 - **Odd characters (`ΓÇö`) in the console:** a PowerShell display issue. The files themselves are UTF-8.
 
+## Repository Layout
+
+```text
+backend/
+  bin/backend.ts               CDK app entry point
+  lib/kobo-admin-stack.ts      The AWS stack: Cognito, API Gateway, DynamoDB, SQS, S3, S3 Vectors and the Lambdas
+  lambda/<name>/index.py       Python Lambdas for the admin API, one folder per handler
+  src/                         Retrieval and ingestion code, the command-line scripts and the two Node.js Lambdas
+frontend/                      The admin web app (Next.js)
+docs/                          Documentation, the architecture diagram and evaluation notes
+```
+
+The API paths are `/documents`, `/documents/upload-url`, `/documents/{id}`, `/sync`, `/sync/status`, `/retrieve` and `/settings`. See the [API Documentation](./docs/APIDoc.md).
+
+## Deployment
+
+The backend is deployed with the AWS CDK (`npx cdk deploy KoboAdminStack`, run from `backend/`). The admin web app is built by AWS Amplify from the `main` branch, so merging to `main` deploys it. The [Deployment Guide](./docs/deploymentGuide.md) covers the prerequisites, creating the first admin user, setting the Amplify variables, verification and cleanup.
+
+## Documentation
+
+| Document | Audience | Purpose |
+| --- | --- | --- |
+| [User Guide](./docs/userGuide.md) | Administrators | Sign in, add and manage documents, search and settings |
+| [Deployment Guide](./docs/deploymentGuide.md) | Operators | Deploy, verify, troubleshoot and clean up |
+| [Development Guide](./docs/developmentGuide.md) | Developers | Local setup, workflow, conventions and checks |
+| [Modification Guide](./docs/modificationGuide.md) | Maintainers | Change the web app, API, retrieval settings and embedding model |
+| [API Documentation](./docs/APIDoc.md) | Integrators | Routes, requests, responses and errors |
+| [Architecture Deep Dive](./docs/architectureDeepDive.md) | Engineers | Components, flows, data model, security and decisions |
+| [Phase 1 retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
+| [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 
-Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the tests. Ask Advait for access.
+Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the unit tests. They are kept out of the repository.
+
+## Safety and Privacy
+
+The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token.
+
+## License
+
+This project is released under the MIT License. See [LICENSE](./LICENSE).

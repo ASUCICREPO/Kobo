@@ -76,14 +76,15 @@ node_modules/
 # Logs
 *.log
 
-# TEMP — remove when specs/data can be shared: ingestion Manifest lists Kobo file names + classifications
-backend/src/manifest.csv
 
-# TEMP — remove later: Evaluation_Input holds temporary test queries
-backend/src/evaluation-input.csv
 
 # Evaluation_Output contains text from Kobo documents — keep the whole output folder local
 output/
+# Local-only unit and live tests (not handed off with the repo)
+backend/test/
+# Local AI-assistant tooling and configuration (not part of the handoff)
+.claude/
+.mcp.json
 # --- end Kobo RAG Phase 1 ---
 
 # TEMP: Phase 1 manifest (Kobo file names and classifications). Remove this line to commit it.

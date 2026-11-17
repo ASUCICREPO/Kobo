@@ -1,328 +1,325 @@
 ![ASU AI CIC Logo](./media/project-closure/ASU-AI-CIC-logo.png)
 
-**Project Completion Documentation** 
+**Project Completion Documentation**
 
-[INSERT_PROJECT_NAME]
-
- [INSERT_CLIENT_LOGO]
+# Kobo Knowledge Retrieval and Admin System
 
 ![Powered by AWS](./media/project-closure/powered-by-aws.png)
 
-**Authors:** 
+**Authors:** ASU AI Cloud Innovation Center, powered by AWS
 
-**[INSERT_TEAM_MEMBER_NAMES]**
+**Project Closure Date:** To be added by the delivery team when the project is closed out.
 
-**Project Closure Date:**
-
-**[INSERT_DATE]**
-
-### 
+---
 
 **Table of Contents**
 
-**1[. Executive Summary](#1-executive-summary)**
-
-**2[. Project Overview](#2-project-overview)**
-
-2[.1 AWS Leads](#21-aws-leads)
-
-2[.2 ASU Build Team](#22-asu-build-team)
-
-2[.3 Project Timeline](#23-project-timeline)
-
-2[.4 Project Timeline and Sprints](#24-project-timeline-and-sprints)
-
-[**3\. Project Performance**](#3-project-performance)
-
-[3.1 Problem Statement](#31-problem-statement)
-
-[3.2 Project Scope](#32-project-scope)
-
-[3.3 Deliverables](#33-deliverables)
-
-[**4\. Development**](#4-development)
-
-[4.1 UI/UX](#41-uiux)
-
-[4.2 System Architecture](#42-system-architecture)
-
-[4.3 Technology Stack](#43-technology-stack)
-
-[4.4 Key Features Implementation](#44-key-features-implementation)
-
-[4.5 Deployment](#45-deployment)
-
-[**5\. Challenges**](#5-challenges)
-
-[**6\. Future Scope**](#6-future-scope)
-
-[**7\. Appendix**](#7-appendix)
-
-### 
-
-### **1\. Executive Summary** {#1-executive-summary}
-
-### ---
-
-[INSERT_EXECUTIVE_SUMMARY - Provide a comprehensive overview of the project. Include:
-- Brief description of the client/organization and their mission
-- The problem or challenge being addressed
-- Overview of the solution developed
-- Key features and capabilities delivered
-- Business impact and benefits achieved]
-
-### 
-
-### **2\. Project Overview**
+- [1. Executive Summary](#1-executive-summary)
+- [2. Project Overview](#2-project-overview)
+  - [2.1 AWS Leads](#21-aws-leads)
+  - [2.2 ASU Build Team](#22-asu-build-team)
+  - [2.3 Project Timeline](#23-project-timeline)
+  - [2.4 Project Timeline and Sprints](#24-project-timeline-and-sprints)
+- [3. Project Performance](#3-project-performance)
+  - [3.1 Problem Statement](#31-problem-statement)
+  - [3.2 Project Scope](#32-project-scope)
+  - [3.3 Deliverables](#33-deliverables)
+- [4. Development](#4-development)
+  - [4.1 UI/UX](#41-uiux)
+  - [4.2 System Architecture](#42-system-architecture)
+  - [4.3 Technology Stack](#43-technology-stack)
+  - [4.4 Key Features Implementation](#44-key-features-implementation)
+  - [4.5 Deployment](#45-deployment)
+- [5. Challenges](#5-challenges)
+- [6. Future Scope](#6-future-scope)
+- [7. Appendix](#7-appendix)
 
 ---
 
- {#2-project-overview}
+## 1. Executive Summary
 
-#### **2.1 AWS Leads** {#21-aws-leads}
+KoboToolbox is a nonprofit organization that gives humanitarian, human rights, environmental protection and public health organizations an open-source platform for collecting, understanding and using data. According to the discovery readout, more than 35,000 organizations in over 220 countries use it, with about 225,000 monthly active users and over a billion surveys collected. Most users are on free plans.
 
-[INSERT_AWS_TEAM_MEMBERS - List AWS team members and their roles]
+Kobo is building an AI-enabled form builder that helps people create better surveys. General-purpose language models can write survey questions that look reasonable to an outsider but do not meet the standards of domain experts. In humanitarian settings the wording of a question affects data quality, participant dignity and program outcomes. The expert knowledge about how to ask questions in areas such as water and sanitation, nutrition and health is spread across many organizations and documents, and no machine-readable collection of it exists.
 
-**Example:**
-- [Name] – Solution Architect
-- [Name] – Digital Innovation Lead
-- [Name] – Project Manager
-- [Name] – Account Manager
+The ASU AI Cloud Innovation Center, powered by AWS, built a configurable, open-source knowledge retrieval component for that form builder. Given a query, it returns the most relevant passages from a curated knowledge base, including question wording, response options and guidance, together with the source of each passage. Kobo's AI form builder agent uses these passages to draft questions. The component does not generate questions or assemble surveys itself.
 
-#### **2.2 ASU Build Team** {#22-asu-build-team}
+The solution delivers:
 
-[INSERT_ASU_TEAM_MEMBERS - List ASU team members and their roles]
+- A retrieval API (`POST /retrieve`) and command-line scripts, built on Amazon Bedrock embeddings and Amazon S3 Vectors
+- A two-tier knowledge base: always-on question-design guidance, and sector knowledge that callers choose per request, with filters by sector and by survey setting
+- An admin web app, hosted on AWS Amplify, where Kobo administrators upload, list and delete documents and try searches
+- A review step that runs a batch of test queries and writes the results to a CSV, and notes from ten evaluation runs of retrieval quality
+- Infrastructure defined with the AWS CDK, and a documentation set
 
-**Example:**
-- [Name] – Full Stack Developer
-- [Name] – UI/UX Designer
+The component is designed so that less experienced survey designers can draw on expert wording without manual coaching for every interaction, and so that other organizations can adopt it with their own documents.
 
-#### **2.3 Project Timeline** {#23-project-timeline}
+---
 
-[INSERT_START_DATE - DD-Month-YY] - [INSERT_END_DATE - DD-Month-YY]
+## 2. Project Overview
 
-#### **2.4 Project Timeline and Sprints** {#24-project-timeline-and-sprints}
+### 2.1 AWS Leads
 
-[INSERT_SPRINT_TABLE - Add the project timeline table]
+The names and roles of the AWS team are not listed in this public document. See the [Handoff Note](#handoff-note).
+
+### 2.2 ASU Build Team
+
+The names and roles of the ASU build team are not listed in this public document. See the [Handoff Note](#handoff-note).
+
+### 2.3 Project Timeline
+
+Planned from September 2026 to 16 November 2026, as set out in the discovery readout. The actual completion date is to be added by the delivery team.
+
+### 2.4 Project Timeline and Sprints
+
+This is the plan from the discovery readout. It is not a record of actual dates.
 
 | Item # | Iterations | Deliverables | Date planned |
 | :---- | :---- | :---- | :---- |
-| **1** | **Pre POC** | [INSERT_DELIVERABLES] | **[INSERT_DATE]** |
-| **2** | **Week 1** | [INSERT_DELIVERABLES] | **[INSERT_DATE]** |
-| **3** | **Week 2** | [INSERT_DELIVERABLES] | **[INSERT_DATE]** |
-| **4** | **Week 3** | [INSERT_DELIVERABLES] | **[INSERT_DATE]** |
-| **5** | **Week 4-6** | [INSERT_DELIVERABLES] | **[INSERT_DATE]** |
-
-### 
-
-### **3\. Project Performance** {#3-project-performance}
-
-### ---
-
-### 
-
-#### **3.1 Problem Statement** {#31-problem-statement}
-
-[INSERT_PROBLEM_STATEMENT - Clearly describe the problem or challenge the client was facing. Include:
-- Current pain points and limitations
-- Impact on operations, users, or business
-- Why existing solutions were inadequate
-- The need for a new solution]
-
-#### **3.2 Project Scope** {#32-project-scope}
-
-##### **In Scope**
-
-[INSERT_IN_SCOPE_ITEMS - List what was included in the project]
-
-**Example:**
-- Feature 1
-- Feature 2
-- Integration with System X
-- Deployment to AWS
-
-##### **Out of Scope**
-
-[INSERT_OUT_OF_SCOPE_ITEMS - List what was explicitly excluded]
-
-**Example:**
-- Feature X (planned for future phase)
-- Integration with System Y
-- On-premises deployment
-
-#### **3.3 Deliverables** {#33-deliverables}
-
-[INSERT_DELIVERABLES - List all project deliverables]
-
-**Example:**
-* Functional web application
-* AWS infrastructure deployment
-* API documentation
-* User guide
-* Admin dashboard
-* Source code and configuration files
-
-### 
-
-### **4\. Development** {#4-development}
+| **1** | **Pre POC** | Requirements review, prototype evaluation, and knowledge base planning | **Sep 2026** |
+| **2** | **Pre POC** | Discovery readout sign-off and architecture design | **Sep 2026** |
+| **3** | **Weeks 1-2** | Knowledge base architecture and vector storage build | **19-30 Oct 2026** |
+| **4** | **Weeks 3-4** | RAG pipeline, API build and testing, and handoff | **2-16 Nov 2026** |
 
 ---
 
-#### 
+## 3. Project Performance
 
-#### **4.1 UI/UX** {#41-uiux}
+### 3.1 Problem Statement
 
-#### ---
+The KoboToolbox form builder offers two ways to create surveys: a drag-and-drop editor and an Excel-based form tool. Both have limits that the discovery readout describes:
 
-#### 
+- **Accessibility barrier.** The tools suit advanced users who already understand survey design patterns, question logic and humanitarian data collection standards. Less experienced users struggle to build high-quality surveys.
+- **Quality gap.** General-purpose language models can produce questions that are disrespectful in a crisis context, miss critical indicators or use inappropriate response structures.
+- **Fragmented expertise.** Knowledge about how to ask questions in each sector is scattered across organizations, guidelines and standards.
+- **Scale versus quality.** As the platform grows, organizations need tools that help less experienced designers produce expert-quality surveys without coaching for every interaction.
 
-![UI/UX Design Process](./media/project-closure/UI-UX-design-process.png)
+### 3.2 Project Scope
 
-#### **Who are the users of this application?**
+#### In Scope
 
-[INSERT_USER_DESCRIPTION - Describe the target users, their roles, and characteristics]
+- A retrieval pipeline delivered as an API that returns questions, response options and sector guidance to Kobo's AI form builder
+- A multi-tier knowledge base: mandatory ethical question-design guidance that cannot be turned off, and optional sector knowledge
+- Vector storage for sector-specific humanitarian knowledge
+- Document upload for knowledge documents. Website links are not supported.
+- A configurable maximum number of results per request
+- An admin interface for the knowledge base
+- Evaluation of retrieval quality
+- Open-source release and technical documentation
 
-#### **Why are the users using this application?**
+#### Out of Scope
 
-[INSERT_USER_MOTIVATION - Explain what users aim to accomplish and their goals]
+The discovery readout excluded:
 
-#### **What is the customer opportunity statement?**
+- Full integration into the production KoboToolbox platform
+- The existing drag-and-drop form builder and the XLS form tool
+- Question generation and survey assembly, which Kobo's AI form builder agent performs
+- Predefined survey template selection
+- The Django application infrastructure and server management
+- Native mobile application development
+- Production CRM or billing infrastructure
+- Data collection workflows
+- Comprehensive multilingual optimization of the AI component
+- Authentication, authorization and permission management in Kobo's own platform
 
-[INSERT_OPPORTUNITY_STATEMENT - Describe the value proposition and business opportunity]
+The admin web app and the API use their own Amazon Cognito sign-in.
 
-#### **User Interface**
+### 3.3 Deliverables
 
-[INSERT_UI_SCREENSHOTS - Add screenshots of key interfaces with descriptions]
+- **Retrieval component:** the `POST /retrieve` API and command-line scripts (`backend/src/`)
+- **Multi-tier knowledge base:** the system and sector tiers, with filters by sector and setting
+- **Ingestion:** upload and sync through the admin app, and a command-line ingestion script that uses a manifest file
+- **Admin web app:** sign-in, password reset, document list, upload, delete, search and user settings (`frontend/`)
+- **AWS infrastructure as code:** the CDK stack (`backend/lib/kobo-admin-stack.ts`)
+- **Evaluation:** a review step that writes query results to a CSV, and evaluation notes in `docs/evaluation/`
+- **Documentation:** the [User Guide](./userGuide.md), [Deployment Guide](./deploymentGuide.md), [Development Guide](./developmentGuide.md), [Modification Guide](./modificationGuide.md), [API Documentation](./APIDoc.md) and [Architecture Deep Dive](./architectureDeepDive.md)
+- **Source code** under the MIT License
 
-![Screenshot 1](./media/screenshot1.png)
-> **[PLACEHOLDER]** Add screenshot with caption
+---
 
-![Screenshot 2](./media/screenshot2.png)
-> **[PLACEHOLDER]** Add screenshot with caption
+## 4. Development
 
-#### 
+### 4.1 UI/UX
 
-#### **4.2 System Architecture** {#42-system-architecture}
+#### Who are the users of this application?
 
-[INSERT_ARCHITECTURE_OVERVIEW - Provide a high-level description of the system architecture]
+- **Kobo team administrators** use the admin web app to manage the knowledge base.
+- **Kobo's AI form builder agent** calls the retrieval API on behalf of survey designers, who create and deploy surveys, and project owners, who manage data collection projects. This is the discovery readout's description of the primary end users.
 
-##### **Architecture Diagram**
+#### Why are the users using this application?
 
-![Architecture Diagram](./media/architecture.png)
-> **[PLACEHOLDER]** Add architecture diagram
+Administrators keep the knowledge base accurate: they add trusted documents, remove outdated ones, and check what a query returns. Survey designers benefit indirectly. The form builder draws on expert question wording and guidance when it helps them write questions.
 
-##### **Workflow Description**
+#### What is the customer opportunity statement?
 
-[INSERT_WORKFLOW_DESCRIPTION - Describe the step-by-step flow of the system]
+Help less experienced survey designers produce expert-quality surveys without requiring extensive manual coaching for every interaction, by giving Kobo's AI form builder access to validated sector knowledge.
 
-1. **Step 1:** [INSERT_STEP_DESCRIPTION]
-2. **Step 2:** [INSERT_STEP_DESCRIPTION]
-3. **Step 3:** [INSERT_STEP_DESCRIPTION]
-4. **Step 4:** [INSERT_STEP_DESCRIPTION]
+#### User Interface
 
-#### 
+The interface designs were prepared in Figma. The Figma files are not linked in this public document (see the [Handoff Note](#handoff-note)). The web app has these pages:
 
-#### **4.3 Technology Stack** {#43-technology-stack}
+- **Sign in, forgot password and verify:** email and password sign-in, and a password reset that sends a code by email
+- **Documents:** the list of uploaded documents with their status (Pending, Processing, Ready or Failed), and delete
+- **Upload knowledge:** choose a file and describe it with its sector, source, survey setting, document type, year and topics. The upload then starts a sync.
+- **Search knowledge:** try a query against the knowledge base by sector and survey setting
+- **Settings:** a profile page, and an appearance page with a light or dark theme and three text sizes
 
-##### **Frontend**
-- **[INSERT_FRONTEND_FRAMEWORK]**: [INSERT_DESCRIPTION]
-- **Hosting**: [INSERT_HOSTING_SERVICE]
+### 4.2 System Architecture
 
-##### **Backend Services**
-- **[INSERT_SERVICE_1]**: [INSERT_DESCRIPTION]
-- **[INSERT_SERVICE_2]**: [INSERT_DESCRIPTION]
-- **[INSERT_SERVICE_3]**: [INSERT_DESCRIPTION]
+Kobo's form builder or AI agent calls an Amazon API Gateway API, which is protected by Amazon Cognito. Lambda functions embed queries with Amazon Bedrock and search Amazon S3 Vectors. Administrators upload documents through a web app on AWS Amplify, and an ingestion Lambda turns the documents into searchable passages.
 
-##### **Data Storage**
-- **[INSERT_STORAGE_SERVICE_1]**: [INSERT_DESCRIPTION]
-- **[INSERT_STORAGE_SERVICE_2]**: [INSERT_DESCRIPTION]
+##### Architecture Diagram
 
-##### **AI/ML Services**
-- **[INSERT_AI_SERVICE]**: [INSERT_DESCRIPTION]
+![Kobo architecture diagram](./media/kobo_architecture.png)
 
-##### **Infrastructure**
-- **AWS CDK**: Infrastructure as Code for deployment
-- **[INSERT_ADDITIONAL_SERVICES]**: [INSERT_DESCRIPTION]
+The items in yellow are outside this repository and are managed by Kobo.
 
-#### 
+##### Workflow Description
 
-#### **4.4 Key Features Implementation** {#44-key-features-implementation}
+Retrieval:
 
-[INSERT_FEATURE_DESCRIPTIONS - Describe how key features were implemented]
+1. **Request:** the caller sends a query, a sector and one or more survey settings to `POST /retrieve` with a Cognito token.
+2. **Embed:** the query is embedded with Amazon Titan Text Embeddings V2.
+3. **Search:** one search covers the always-on system tier, and one covers the requested sector and settings.
+4. **Rank:** the two best system passages are always kept. Other passages below a minimum score are dropped. The rest are sorted by score, cut to the requested count, and returned as JSON.
 
-##### **Feature 1: [INSERT_FEATURE_NAME]**
-[INSERT_FEATURE_DESCRIPTION]
+Ingestion:
 
-##### **Feature 2: [INSERT_FEATURE_NAME]**
-[INSERT_FEATURE_DESCRIPTION]
+1. **Upload:** an administrator uploads a file in the admin app. The file goes straight to Amazon S3, and its details are saved in Amazon DynamoDB.
+2. **Sync:** a sync job is queued in Amazon SQS.
+3. **Process:** the ingestion Lambda splits each pending document into chunks, embeds them, and stores the vectors in S3 Vectors.
 
-##### **Feature 3: [INSERT_FEATURE_NAME]**
-[INSERT_FEATURE_DESCRIPTION]
+The [Architecture Deep Dive](./architectureDeepDive.md) describes each flow in detail.
 
-#### 
+### 4.3 Technology Stack
 
-#### **4.5 Deployment** {#45-deployment}
+##### Frontend
 
-[INSERT_DEPLOYMENT_INSTRUCTIONS - Provide deployment overview]
+- **Next.js 16 and React 19** with TypeScript and Tailwind CSS 4
+- **Hosting:** AWS Amplify, built from the `main` branch
 
-##### **Prerequisites**
-- [INSERT_PREREQUISITE_1]
-- [INSERT_PREREQUISITE_2]
+##### Backend Services
 
-##### **Deployment Steps**
-1. [INSERT_STEP_1]
-2. [INSERT_STEP_2]
-3. [INSERT_STEP_3]
+- **Amazon API Gateway:** a REST API with a Cognito authorizer on every route
+- **AWS Lambda:** Python 3.12 functions for the admin API, and Node.js 22 functions for ingestion and retrieval
+- **Amazon SQS:** the sync queue, with a dead-letter queue
+- **Amazon Cognito:** administrator sign-in
 
-### 
+##### Data Storage
 
-### **5\. Challenges** {#5-challenges}
+- **Amazon S3:** uploaded documents
+- **Amazon DynamoDB:** document records, sync jobs and user settings
+- **Amazon S3 Vectors:** the vector index, with the passage text stored as metadata
 
-#### ---
+##### AI/ML Services
 
-[INSERT_CHALLENGES - Describe major challenges encountered and how they were resolved]
+- **Amazon Bedrock:** Titan Text Embeddings V2 (1,024 dimensions). The embedding model is a configuration setting, because Kobo prefers open-weight models in the longer term.
 
-**Example:**
-- **Challenge 1:** [INSERT_CHALLENGE_DESCRIPTION]
-  - **Solution:** [INSERT_SOLUTION]
+##### Infrastructure
 
-- **Challenge 2:** [INSERT_CHALLENGE_DESCRIPTION]
-  - **Solution:** [INSERT_SOLUTION]
+- **AWS CDK:** infrastructure as code for deployment, with cdk-nag security checks
 
-### 
+### 4.4 Key Features Implementation
 
-### **6\. Future Scope** {#6-future-scope}
+##### Feature 1: Two-tier retrieval
 
-### ---
+The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference, that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. The two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
 
-[INSERT_FUTURE_ENHANCEMENTS - List potential future improvements and features that could be developed]
+##### Feature 2: Filters by sector and survey setting
 
-**Example:**
-* Feature enhancement: [INSERT_DESCRIPTION]
-* Additional integrations: [INSERT_DESCRIPTION]
-* Performance optimizations: [INSERT_DESCRIPTION]
-* Expanded language support: [INSERT_DESCRIPTION]
+Each document is saved with a sector, a survey setting (for example household, school or health facility), a programme, a document type, topics and a year. Retrieval filters by sector and by setting, and documents tagged `any` are always included. A request with several settings runs one search per setting and merges the results. This work followed the first evaluation, which found that queries often returned passages for the wrong setting.
 
-#### 
+##### Feature 3: Document ingestion
 
-### **7\. Appendix** {#7-appendix}
+Every document is split the same way: at markdown headings, with very small pieces merged into a neighbour and very large pieces split with overlap. Each chunk is embedded and stored with a stable ID, so storing a document again replaces its passages. The ingestion step reads Markdown and plain text files. A command-line script can also load a set of documents from a manifest file.
 
-#### ---
+##### Feature 4: Admin web app
 
-**GitHub Repository** - [INSERT_GITHUB_LINK]
+Administrators sign in, upload documents with their tags, see each document's status, delete documents (which removes their passages), and try searches. The app also stores per-user preferences such as theme and text size.
 
-**Figma Link (Internal)** - For the currently implemented version - [INSERT_FIGMA_LINK]
+##### Feature 5: Evaluation review step
 
-**Figma Link (Internal)** - For the future scope - [INSERT_FIGMA_FUTURE_LINK] **[Add this if there is any information available, if not delete this part]**
+A command-line step reads a CSV of test queries with optional expected sources and markers, runs each once, and writes a CSV and a JSON file with the returned passages and whether the expected one was found and at what rank. The evaluation notes in `docs/evaluation/` record ten evaluation runs.
 
-**Project Demo Recording** - [INSERT_DEMO_LINK]
+### 4.5 Deployment
 
-**Drive Link** - [INSERT_DRIVE_LINK]
+The backend is deployed with the AWS CDK, and the web app is built by AWS Amplify from the `main` branch. The [Deployment Guide](./deploymentGuide.md) has the full procedure.
 
-**Additional resources:**
+##### Prerequisites
 
-**[INSERT_ADDITIONAL_RESOURCE_1]**
+- An AWS account in a region where Amazon Bedrock Titan Text Embeddings V2 and Amazon S3 Vectors are available
+- AWS CLI v2, Node.js 20 or newer, and Git
+- Permission to create the stack's resources, and to create an Amplify app
 
-**[INSERT_ADDITIONAL_RESOURCE_2]**
+##### Deployment Steps
 
-**[INSERT_ADDITIONAL_RESOURCE_3]**
+1. Bootstrap the CDK in the account and region, then run `npx cdk deploy KoboAdminStack` from `backend/`.
+2. Create the first administrator in Amazon Cognito and set a permanent password.
+3. Create the Amplify app from the repository's `main` branch, set `AMPLIFY_MONOREPO_APP_ROOT` to `frontend`, and add the three `NEXT_PUBLIC_` variables from the stack outputs.
+4. Verify the API and the web app.
+
+---
+
+## 5. Challenges
+
+- **Challenge: queries returned passages for the wrong survey setting.**
+  - **Solution:** the first evaluation traced most poor results to confusion between settings such as household, school and health facility. Documents now carry a setting tag, retrieval filters on it, and a request can span several settings.
+- **Challenge: S3 Vectors limits how much filterable metadata a vector can hold.**
+  - **Solution:** only short identifying values are filterable. The passage text and heading are stored as non-filterable metadata, which has a much higher size limit.
+- **Challenge: an S3 Vectors index cannot change its dimension, distance metric or non-filterable keys after it is created.**
+  - **Solution:** the index name is built from the embedding provider and dimension. Changing the model means creating a new index and ingesting the documents again.
+- **Challenge: ethical question-design guidance had to reach every request.**
+  - **Solution:** the system tier is searched separately, and its best passages are reserved before sector results are considered.
+
+---
+
+## 6. Future Scope
+
+The discovery readout lists these items for later phases:
+
+- Full production integration into the KoboToolbox platform
+- Expansion to additional sectors, which needs no code change in retrieval
+- Advanced analytics on survey design patterns and quality metrics
+- Integration with additional data collection platforms
+- CRM integration for organizational knowledge management
+- AI-assisted analysis and reporting on collected survey data
+- Automated quality scoring of user-created surveys
+
+Other improvements the project notes point to:
+
+- Converting PDF, Word, Excel and PowerPoint files to text during ingestion
+- A reranker or keyword matching to improve ranking for short or paraphrased queries
+- Tuning the minimum relevance score, which is a provisional starting value
+- Security hardening that the stack records as deferred: multi-factor authentication, a web application firewall, API Gateway request validators, and access logging on the documents bucket
+- CloudWatch alarms and a dashboard for the sync queue, the dead-letter queue and the API
+- Support for an open-weight embedding model
+
+### Decisions to confirm before production use
+
+- Who owns the service, the knowledge-base content and the security of the deployment
+- The approved set of source documents, and how often they are updated
+- Data retention for uploaded documents
+- Sign-in requirements for administrators, such as multi-factor authentication or single sign-on
+- How the retrieval API will be called by Kobo's systems, since callers currently sign in as Cognito users
+
+---
+
+## 7. Appendix
+
+**Repository** - the repository that contains this document
+
+**Documentation set**
+
+- [README](../README.md)
+- [User Guide](./userGuide.md)
+- [Deployment Guide](./deploymentGuide.md)
+- [Development Guide](./developmentGuide.md)
+- [Modification Guide](./modificationGuide.md)
+- [API Documentation](./APIDoc.md)
+- [Architecture Deep Dive](./architectureDeepDive.md)
+- [Phase 1 retrieval note](./phase1-retrieval.md)
+- Evaluation notes in `docs/evaluation/`
+
+### Handoff Note
+
+Names and contact details of the AWS and ASU teams, Figma files, demo recordings and internal drive links are intentionally not included in this public-source document. Store them in a private handoff system approved by the client, and refer to them from the operating procedures.
