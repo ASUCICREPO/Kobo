@@ -16,7 +16,7 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 - A two-tier knowledge base: always-on question-design guidance, plus sector knowledge that callers choose per request
 - Filters by sector and by survey setting
 - Deterministic ordering, so the same query against an unchanged knowledge base returns the same results
-- An admin web app with sign-in, document upload, list and delete, a search page and user settings
+- An admin web app with sign-in, document upload, list, single and bulk delete, a search page and user settings
 - Command-line scripts to ingest documents, run one query, and run a batch of queries into a review CSV
 - Configurable embedding model, chunk sizes, result limits and relevance threshold
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
@@ -72,7 +72,7 @@ The local `query` command and the review step call the retrieval function direct
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection`. |
 | `source` | Readable title of the source document. |
 | `heading` | The section the passage comes from. |
-| `score` | Similarity to the query, from 0 to 1. Higher is better. |
+| `score` | Similarity to the query: 1 minus the cosine distance. The range is -1 to 1, and in practice it is usually between 0 and 1. Higher is better. The 2 system-floor passages are returned even when they score below the relevance threshold. |
 | `setting` | The survey setting the document applies to, for example `household`, `school`, `health-facility`, `emergency`, `provider` or `any`. Empty if the manifest did not set it. |
 | `programme` | The programme or standard-setting body, for example JMP, MICS7, Sphere, WHO or SMOSS. Empty if not set. |
 | `topics` | Comma-separated subject topics, for example `water,sanitation,hygiene`. Empty if not set. |
@@ -202,11 +202,11 @@ The backend is deployed with the AWS CDK (`npx cdk deploy KoboAdminStack`, run f
 | [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 
-Kobo's source documents (`data/`), the manifest, evaluation inputs and outputs, and the unit tests. They are kept out of the repository.
+Kobo's source documents (`data/`), the manifest, and evaluation inputs and outputs. They are kept out of the repository. Only some unit tests are included, in `backend/test/`.
 
 ## Safety and Privacy
 
-The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token.
+The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token. The admin routes (documents, sync and settings) also require the user to be in the `kobo-admin` Cognito group.
 
 ## License
 
