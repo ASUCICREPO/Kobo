@@ -41,7 +41,7 @@ Every route requires a valid Amazon Cognito token. API Gateway checks it with a 
 1. Sign in to the Cognito user pool with the app client ID, using the `USER_PASSWORD_AUTH` flow. The response contains an ID token, an access token and a refresh token.
 2. Send the **ID token** as a bearer token in the `Authorization` header.
 
-There are no roles or groups. Any user in the pool can call every route. Self-sign-up is off, so an administrator creates each user (see the [Deployment Guide](./deploymentGuide.md)). The stack has no API key and no machine-to-machine client, so a system that calls `/retrieve` signs in as a Cognito user.
+There are no roles or groups for `/retrieve`. Admin routes (`/documents`, `/sync`, `/settings`) require the caller to be a member of the `kobo-admin` Cognito group. Any user in the pool can call `/retrieve`, so Kobo's form builder or AI agent does not need to be in the admin group.
 
 The stack does not set token lifetimes, so Cognito's defaults apply. When a token expires, use the refresh token to get a new one, or sign in again.
 
@@ -110,7 +110,7 @@ Embeds the query, searches the always-on system tier and the requested sector, a
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
 | `source` | The title of the source document |
 | `heading` | The section the passage comes from |
-| `score` | Similarity to the query, from 0 to 1. Higher is better. |
+| `score` | Similarity to the query. Cosine similarity ranges from −1 to 1; in practice results stay above 0 because the minimum relevance threshold (0.3) filters low-scoring passages. The two reserved system-floor passages are exempt from the threshold and may score below 0.3. Higher is always better. |
 | `setting`, `programme`, `topics`, `year` | Tags saved with the document. Any of them can be empty. |
 
 Results are sorted from highest to lowest score, with ties broken by `id`. The two best system passages are always included, and passages from other tiers below the minimum score are left out, so the list can be shorter than `maxResults` or empty.
@@ -123,6 +123,8 @@ Results are sorted from highest to lowest score, with ties broken by `id`. The t
 | `400` | `settings is required and must be a non-empty array, e.g. ["household"]` |
 | `400` | `sector is required and must be a non-empty string, e.g. "wash"` |
 | `500` | The retrieval failed. If the query could not be embedded, the message says so. |
+
+**Errors:** `400` with `query exceeds maximum length of 2000 characters`, `query is required and must be a non-empty string`, `settings is required and must be a non-empty array, e.g. ["household"]`, `settings array must not exceed 5 entries`, `all entries in settings must be strings`, `sector is required and must be a non-empty string, e.g. "wash"`, or `500` with `Internal server error`.
 
 The query text is never written to logs.
 
@@ -173,19 +175,25 @@ Returns a presigned URL for uploading one file straight to S3. The URL is valid 
 | `filename` | string | Yes | The file name, up to 255 characters. Path parts are removed. |
 | `contentType` | string | No | The file's content type. Default `application/octet-stream`. |
 
-The file type must be one of `.docx`, `.md`, `.pdf`, `.pptx`, `.txt` or `.xlsx`.
+The file type must be `.md` or `.txt`.
 
 **Success response: `200`**
 ```json
 {
-  "uploadUrl": "https://<bucket>.s3.<region>.amazonaws.com/documents/<uuid>-my-file.md?<signature>",
+  "uploadUrl": "https://<bucket>.s3.<region>.amazonaws.com/documents/<uuid>-my-file.md",
+  "fields": {
+    "Content-Type": "text/markdown",
+    "key": "documents/<uuid>-my-file.md",
+    "Policy": "...",
+    "X-Amz-Signature": "..."
+  },
   "s3Key": "documents/<uuid>-my-file.md"
 }
 ```
 
-**Errors:** `400` with `filename is required`, `Invalid filename`, `Filename too long`, or `File type not allowed. Supported: ...`.
+**Errors:** `400` with `filename is required`, `Invalid filename`, `Filename too long`, or `File type not allowed. Supported: .md, .txt`.
 
-Upload the file with an HTTP `PUT` to `uploadUrl`, using the same `Content-Type` you sent in the request. Then register the document with `POST /documents`.
+Upload the file with an HTTP **POST** (multipart/form-data) to `uploadUrl`, including every key/value pair from `fields` as form fields, with the file content as the last field named `file`. Then register the document with `POST /documents`. The maximum file size enforced server-side is 50 MB.
 
 ### POST /documents - Save document details
 
@@ -195,7 +203,6 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `documentId` | string | Yes | The record's key. The web app uses the file name. |
 | `filename` | string | Yes | The file name |
 | `sector` | string | Yes | The sector, for example `wash` |
 | `setting` | string | Yes | The survey setting, for example `household` |
@@ -207,9 +214,11 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 | `s3Key` | string | Yes | The `s3Key` returned by the upload URL route |
 | `fileSize` | number | No | The file size in bytes |
 
+> **Note:** `documentId` is generated server-side. Any `documentId` sent in the request body is ignored. The generated UUID is returned in the response and must be stored by the caller for future delete requests.
+
 **Success response: `201`**
 ```json
-{ "document": { "documentId": "my-file.md", "syncStatus": "PENDING", "uploadedBy": "admin@example.com", "uploadedAt": "2026-01-01T12:00:00+00:00" } }
+{ "document": { "documentId": "<server-generated-uuid>", "syncStatus": "PENDING", "uploadedBy": "admin@example.com", "uploadedAt": "2026-01-01T12:00:00+00:00" } }
 ```
 
 The response contains the whole saved record. `uploadedBy` is taken from the token's email claim.
@@ -227,7 +236,9 @@ Deletes the document's vectors, its file in S3 and its record, in that order. Us
 { "deleted": "my-file.md" }
 ```
 
-**Errors:** `400` if the ID is missing, `404` with `Document <id> not found`, and `500` with `Deletion failed: <reason>`.
+**Errors:** `400` if the ID is missing, `404` with `Document <id> not found`, and `500` with `Internal server error`.
+
+> **Note:** The error detail is intentionally generic. The real reason is logged in CloudWatch.
 
 ---
 
@@ -262,7 +273,7 @@ With `jobId`, the route returns that job:
 }
 ```
 
-`status` is `PENDING`, `RUNNING` or `COMPLETED`. If the job does not exist, the route returns `404`.
+`status` is `PENDING`, `RUNNING`, `COMPLETED`, or `COMPLETED_WITH_ERRORS`. If the job does not exist, the route returns `404`.
 
 Without `jobId`, the route returns the most recent completed sync, or `{ "lastSync": null }` if none has completed:
 
@@ -444,3 +455,18 @@ Uploading takes four calls, in this order:
 ## Support
 
 For deployment problems, see the Troubleshooting section of the [Deployment Guide](./deploymentGuide.md). For working on the code, see the [Development Guide](./developmentGuide.md).
+
+---
+
+## Changelog
+
+### Breaking changes (review before updating)
+
+| Change | Detail |
+|--------|--------|
+| `documentId` is now server-generated | `POST /documents` no longer accepts a `documentId` in the body. The server generates a UUID and returns it in the response. Store it — you need it for `DELETE /documents/{id}`. |
+| Upload uses `POST` not `PUT` | `POST /documents/upload-url` now returns `{ uploadUrl, fields, s3Key }`. Upload using a multipart/form-data `POST` including all `fields`, not a bare `PUT`. |
+| `.md` and `.txt` only | Only Markdown and plain-text files are accepted. `.pdf`, `.docx`, `.xlsx` and `.pptx` are rejected with a 400. |
+| Sector and settings are lowercased | The API normalises `sector` and each entry in `settings` to lowercase. `"WASH"` and `"wash"` are treated identically. |
+| Admin routes require `kobo-admin` group | Calls to `/documents`, `/sync` and `/settings` now return 403 if the caller is not in the `kobo-admin` Cognito group. Add all human admins to the group. `/retrieve` is unaffected. |
+| Sync sends one message per document | trigger-sync sends one SQS message per document instead of one message for all. This changes nothing for callers, but document processing is now independent — one failure does not block others. |

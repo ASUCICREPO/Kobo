@@ -166,11 +166,13 @@ The web app needs four variables, which you set in Amplify after the backend is 
    npx cdk synth KoboAdminStack
    ```
 
-3. **Deploy the stack.** Name the stack explicitly, because the CDK app defines a second, empty skeleton stack.
+3. **Deploy the stack.** Pass your Amplify frontend URL so CORS is locked to that origin.
 
    ```powershell
-   npx cdk deploy KoboAdminStack
+   npx cdk deploy KoboAdminStack -c frontendUrl=https://main.<amplify-app-id>.amplifyapp.com
    ```
+
+   > **If you don't have the Amplify URL yet**, omit the context variable on the first deploy and add it after the Amplify app is created. Re-run `cdk deploy` with the `-c frontendUrl=...` flag to lock CORS.
 
    When prompted, review the IAM changes and type `y` to confirm.
 
@@ -192,12 +194,14 @@ The web app needs four variables, which you set in Amplify after the backend is 
 
 ### Create the First Admin User
 
-Self-sign-up is off, so an administrator creates each user. The web app cannot handle Cognito's temporary-password challenge. A user who still has a temporary password cannot sign in and sees "Unexpected authentication response". So create the user and set a permanent password in two steps:
+Self-sign-up is off, so an administrator creates each user. After creating a user, add them to the `kobo-admin` group so they can access the admin routes. The web app cannot handle Cognito's temporary-password challenge, so set a permanent password in the same step:
 
 ```powershell
 aws cognito-idp admin-create-user --user-pool-id <user-pool-id> --username <admin-email> --user-attributes Name=email,Value=<admin-email> Name=email_verified,Value=true --message-action SUPPRESS
 
 aws cognito-idp admin-set-user-password --user-pool-id <user-pool-id> --username <admin-email> --password '<strong-password>' --permanent
+
+aws cognito-idp admin-add-user-to-group --user-pool-id <user-pool-id> --username <admin-email> --group-name kobo-admin
 ```
 
 - The password must be at least 8 characters and include an uppercase letter, a lowercase letter, a digit and a symbol. Use single quotes around it in PowerShell.
@@ -223,6 +227,27 @@ Do not put the Amplify domain or any other deployment-specific URL into the repo
 ---
 
 ## Post-Deployment Verification
+
+### Seed the system-tier knowledge base
+
+The system tier (always-on question-design guidance) is loaded with the command-line ingestion script. Run this once after the first deployment, and again whenever the Questionnaire Methodology Reference is updated:
+
+```powershell
+cd backend
+KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<your-profile> AWS_REGION=<region> npx ts-node src/ingest.ts
+```
+
+This reads `backend/manifest.csv` and ingests the system-tier document (`questionnaire-methodology-reference.md`) with `folder: system`. Documents uploaded through the admin app are always stored in the sector folder.
+
+### Subscribe to alarms
+
+The stack creates an SNS topic (`kobo-admin-alarms`) with three alarms: DLQ depth, ingest Lambda errors, and API 5XX errors. Subscribe an email address to receive notifications:
+
+```powershell
+aws sns subscribe --topic-arn <AlarmTopicArn> --protocol email --notification-endpoint <your-email>
+```
+
+Confirm the subscription from the email Cognito sends.
 
 ### Verify the Backend
 

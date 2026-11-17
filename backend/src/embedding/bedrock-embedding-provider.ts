@@ -36,6 +36,8 @@ import type { EmbeddingProvider } from './embedding-provider';
 /** Shape of the Titan Text Embeddings InvokeModel request body. */
 interface TitanEmbeddingRequestBody {
   inputText: string;
+  dimensions: number;
+  normalize: boolean;
 }
 
 /** Shape of the Titan Text Embeddings InvokeModel response body. */
@@ -122,7 +124,11 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
    * failed:` when the underlying call fails or the response is malformed.
    */
   async embed(text: string): Promise<number[]> {
-    const body: TitanEmbeddingRequestBody = { inputText: text };
+    const body: TitanEmbeddingRequestBody = {
+      inputText: text,
+      dimensions: this.dimension,
+      normalize: true,
+    };
 
     const response = await this.invokeWithRetry(body);
 
