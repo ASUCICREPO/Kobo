@@ -171,9 +171,12 @@ export default function UploadPage() {
         body: {
           filename: file.name,
           sector: form.sector, setting: form.setting,
-          programme: form.name.trim(), docType: form.docType.toLowerCase(),
+          // Field meanings match the README and API docs: source = readable document title,
+          // programme = publishing organisation or standard-setting body (the dropdown).
+          source: form.name.trim(), programme: form.source,
+          docType: form.docType.toLowerCase(),
           topics: topics.join(','), year: form.year,
-          source: form.source, s3Key, fileSize: file.rawFile.size,
+          s3Key, fileSize: file.rawFile.size,
         },
       });
       step = 'Starting sync';

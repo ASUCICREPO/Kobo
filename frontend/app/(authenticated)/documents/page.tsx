@@ -15,7 +15,8 @@ interface Document {
   fileSize?: number;
   docType?: string;
   sector?: string;
-  source?: string;
+  source?: string;     // readable document title
+  programme?: string;  // publishing organisation, shown as Source / Org.
   uploadedAt?: string;
   syncStatus?: string;
 }
@@ -264,7 +265,7 @@ export default function DocumentsPage() {
 
   // Derive filter options from loaded documents
   const typeOptions   = ['All', ...unique(documents.map(d => fileExt(d.filename)).filter(Boolean))];
-  const sourceOptions = ['All', ...unique(documents.map(d => d.source ?? '').filter(Boolean).map(s => s.trim()))];
+  const sourceOptions = ['All', ...unique(documents.map(d => d.programme ?? '').filter(Boolean).map(s => s.trim()))];
   const tagOptions    = ['All', ...unique(documents.map(d => d.sector ?? '').filter(Boolean).map(t => t.trim()))];
 
   // Apply search + all three filters
@@ -273,9 +274,10 @@ export default function DocumentsPage() {
     const matchSearch = !q
       || d.filename?.toLowerCase().includes(q)
       || d.source?.toLowerCase().includes(q)
+      || d.programme?.toLowerCase().includes(q)
       || d.sector?.toLowerCase().includes(q);
     const matchType   = filterType   === 'All' || fileExt(d.filename) === filterType;
-    const matchSource = filterSource === 'All' || (d.source ?? '').trim() === filterSource;
+    const matchSource = filterSource === 'All' || (d.programme ?? '').trim() === filterSource;
     const matchTag    = filterTag    === 'All' || (d.sector ?? '').trim() === filterTag;
     return matchSearch && matchType && matchSource && matchTag;
   });
@@ -569,7 +571,7 @@ export default function DocumentsPage() {
 
                 {/* Source: Inter 400 12px #374151 */}
                 <span style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.75rem', lineHeight: '15px', color: 'var(--c-text-2)', width: '78px', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {doc.source ?? '—'}
+                  {doc.programme || '—'}
                 </span>
 
                 {/* Date: Inter 400 12px #6B7280 */}
