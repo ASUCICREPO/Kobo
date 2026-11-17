@@ -6,9 +6,11 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { EyeIcon, EyeSlashIcon } from '../components/icons';
 import { signIn } from '../lib/auth';
+import { useUser } from '../context/UserContext';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { refreshUser } = useUser();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -21,6 +23,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await signIn(email, password);
+      refreshUser(); // header reads the user from context, which survives navigation
       router.push('/documents');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed. Check your credentials.');
@@ -34,7 +37,7 @@ export default function LoginPage() {
     <div
       style={{
         minHeight: '100vh',
-        background: '#F7F7F7',
+        background: 'var(--c-bg-page)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -73,7 +76,7 @@ export default function LoginPage() {
               marginBottom: '32px',
             }}
           >
-            {/* "login" — Inter 600, 24px, #18181B, centered */}
+            {/* "Login" — Inter 600, 24px, #18181B, centered */}
             <h1
               style={{
                 width: '446px',
@@ -82,12 +85,12 @@ export default function LoginPage() {
                 fontSize: '24px',
                 lineHeight: '36px',
                 letterSpacing: '0.0703125px',
-                color: '#18181B',
+                color: 'var(--c-text-1)',
                 textAlign: 'center',
                 margin: 0,
               }}
             >
-              login
+              Login
             </h1>
             {/* Subtitle — Inter 400, 16px, #52525C, centered */}
             <p
@@ -98,7 +101,7 @@ export default function LoginPage() {
                 fontSize: '16px',
                 lineHeight: '24px',
                 letterSpacing: '-0.3125px',
-                color: '#52525C',
+                color: 'var(--c-text-3)',
                 textAlign: 'center',
                 margin: 0,
               }}
@@ -111,8 +114,8 @@ export default function LoginPage() {
           <div
             style={{
               width: '446px',
-              background: '#FFFFFF',
-              border: '1px solid #E4E4E7',
+              background: 'var(--c-bg-card)',
+              border: '1px solid var(--c-border-1)',
               borderRadius: '10px',
               boxSizing: 'border-box',
               paddingTop: '32px',
@@ -125,13 +128,13 @@ export default function LoginPage() {
                 style={{
                   margin: '0 33px 16px',
                   padding: '10px 14px',
-                  background: '#fef2f2',
+                  background: 'var(--c-status-red-bg)',
                   border: '1px solid #fecaca',
                   borderRadius: '8px',
                   fontFamily: 'Inter, sans-serif',
                   fontSize: '14px',
                   lineHeight: '20px',
-                  color: '#dc2626',
+                  color: 'var(--c-status-red)',
                 }}
               >
                 {error}
@@ -146,18 +149,18 @@ export default function LoginPage() {
               {/* Email group — col flex, gap 8px */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {/* Label */}
-                <span
+                <label htmlFor="login-email"
                   style={{
                     fontFamily: 'Inter, sans-serif',
                     fontWeight: 500,
                     fontSize: '14px',
                     lineHeight: '24px',
                     letterSpacing: '-0.3125px',
-                    color: '#18181B',
+                    color: 'var(--c-text-1)',
                   }}
                 >
                   Email <span style={{ color: '#EF4444' }}>*</span>
-                </span>
+                </label>
                 {/* Email input: 382×50px, padding 12 16 12 40 */}
                 <div style={{ position: 'relative', width: '380px', height: '50px' }}>
                   {/* Mail icon 20×20 at left:12, top:15 */}
@@ -169,6 +172,7 @@ export default function LoginPage() {
                     <path d="M2 7l10 7 10-7" stroke="#9F9FA9" strokeWidth="1.667" />
                   </svg>
                   <input
+                    id="login-email"
                     type="email"
                     required
                     value={email}
@@ -179,19 +183,19 @@ export default function LoginPage() {
                       height: '50px',
                       boxSizing: 'border-box',
                       padding: '12px 16px 12px 40px',
-                      background: '#FFFFFF',
-                      border: '1px solid #D4D4D8',
+                      background: 'var(--c-bg-card)',
+                      border: '1px solid var(--c-border-2)',
                       borderRadius: '10px',
                       fontFamily: 'Inter, sans-serif',
                       fontWeight: 400,
                       fontSize: '16px',
                       lineHeight: '19px',
                       letterSpacing: '-0.3125px',
-                      color: 'rgba(10,10,10,0.9)',
+                      color: 'var(--c-text-1)',
                       outline: 'none',
                     }}
                     onFocus={e => { e.target.style.borderColor = '#4893EC'; e.target.style.boxShadow = '0 0 0 2px rgba(72,147,236,0.15)'; }}
-                    onBlur={e => { e.target.style.borderColor = '#D4D4D8'; e.target.style.boxShadow = 'none'; }}
+                    onBlur={e => { e.target.style.borderColor = 'var(--c-border-2)'; e.target.style.boxShadow = 'none'; }}
                   />
                 </div>
               </div>
@@ -199,18 +203,18 @@ export default function LoginPage() {
               {/* Password group — col flex, gap 8px */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {/* Label */}
-                <span
+                <label htmlFor="login-password"
                   style={{
                     fontFamily: 'Inter, sans-serif',
                     fontWeight: 500,
                     fontSize: '14px',
                     lineHeight: '24px',
                     letterSpacing: '-0.3125px',
-                    color: '#18181B',
+                    color: 'var(--c-text-1)',
                   }}
                 >
                   Password <span style={{ color: '#EF4444' }}>*</span>
-                </span>
+                </label>
                 {/* Password input: 382×50px */}
                 <div style={{ position: 'relative', width: '380px', height: '50px' }}>
                   {/* Lock icon 20×20 at left:12, top:15 */}
@@ -222,6 +226,7 @@ export default function LoginPage() {
                     <rect x="3" y="11" width="18" height="11" rx="2" stroke="#9F9FA9" strokeWidth="1.667" />
                   </svg>
                   <input
+                    id="login-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={password}
@@ -232,19 +237,19 @@ export default function LoginPage() {
                       height: '50px',
                       boxSizing: 'border-box',
                       padding: '12px 40px 12px 40px',
-                      background: '#FFFFFF',
-                      border: '1px solid #D4D4D8',
+                      background: 'var(--c-bg-card)',
+                      border: '1px solid var(--c-border-2)',
                       borderRadius: '10px',
                       fontFamily: 'Inter, sans-serif',
                       fontWeight: 400,
                       fontSize: '16px',
                       lineHeight: '19px',
                       letterSpacing: '-0.3125px',
-                      color: 'rgba(10,10,10,0.9)',
+                      color: 'var(--c-text-1)',
                       outline: 'none',
                     }}
                     onFocus={e => { e.target.style.borderColor = '#4893EC'; e.target.style.boxShadow = '0 0 0 2px rgba(72,147,236,0.15)'; }}
-                    onBlur={e => { e.target.style.borderColor = '#D4D4D8'; e.target.style.boxShadow = 'none'; }}
+                    onBlur={e => { e.target.style.borderColor = 'var(--c-border-2)'; e.target.style.boxShadow = 'none'; }}
                   />
                   {/* Eye toggle — mdi-light:eye 24×24 */}
                   <button

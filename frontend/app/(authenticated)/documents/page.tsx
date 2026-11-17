@@ -4,6 +4,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { apiRequest } from '../../lib/apiClient';
 import { ENDPOINTS } from '../../config/api';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { TrashIcon, CheckCircleIcon } from '../../components/icons';
+
+const PAGE_SIZE = 10;
 
 interface Document {
   documentId: string;
@@ -11,7 +15,8 @@ interface Document {
   fileSize?: number;
   docType?: string;
   sector?: string;
-  source?: string;
+  source?: string;     // readable document title
+  programme?: string;  // publishing organisation, shown as Source / Org.
   uploadedAt?: string;
   syncStatus?: string;
 }
@@ -34,12 +39,15 @@ function fileExt(name: string) {
 // Checkbox component
 function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label?: string }) {
   return (
-    <div
+    // A real <button> gives keyboard focus and Space/Enter activation for free.
+    <button
+      type="button"
       onClick={onChange}
       role="checkbox"
       aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={label}
       style={{
+        padding: 0,
         width: '16px', height: '16px',
         background: (checked || indeterminate) ? '#2563EB' : 'var(--c-bg-card)',
         border: `1px solid ${(checked || indeterminate) ? '#2563EB' : 'var(--c-border-2)'}`,
@@ -59,9 +67,15 @@ function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolea
           <path d="M1 4L3.5 6.5L9 1" stroke="white" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
-    </div>
+    </button>
   );
 }
+
+const PAGE_BUTTON: React.CSSProperties = {
+  padding: '8px 12px', height: '32px', borderRadius: '8px',
+  fontFamily: 'Inter', fontWeight: 500, fontSize: '0.8125rem', lineHeight: '16px',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+};
 
 const COL_STYLE: React.CSSProperties = {
   fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.75rem',
@@ -131,9 +145,7 @@ function RowMenu({ onDelete, disabled }: { onDelete: () => void; disabled: boole
             onMouseEnter={e => (e.currentTarget.style.background = '#FEF2F2')}
             onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
           >
-            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#DC2626" strokeWidth={1.7}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
+            <TrashIcon className="w-3.5 h-3.5" />
             Delete
           </button>
         </div>
@@ -235,7 +247,11 @@ export default function DocumentsPage() {
   const [filterType, setFilterType]     = useState('All');
   const [filterSource, setFilterSource] = useState('All');
   const [filterTag, setFilterTag]       = useState('All');
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  // IDs waiting for delete confirmation (one for the row menu, many for bulk delete)
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErrors, setDeleteErrors] = useState<string[]>([]);
 
   const fetchDocuments = useCallback(() => {
     setLoading(true);
@@ -249,7 +265,7 @@ export default function DocumentsPage() {
 
   // Derive filter options from loaded documents
   const typeOptions   = ['All', ...unique(documents.map(d => fileExt(d.filename)).filter(Boolean))];
-  const sourceOptions = ['All', ...unique(documents.map(d => d.source ?? '').filter(Boolean).map(s => s.trim()))];
+  const sourceOptions = ['All', ...unique(documents.map(d => d.programme ?? '').filter(Boolean).map(s => s.trim()))];
   const tagOptions    = ['All', ...unique(documents.map(d => d.sector ?? '').filter(Boolean).map(t => t.trim()))];
 
   // Apply search + all three filters
@@ -258,32 +274,68 @@ export default function DocumentsPage() {
     const matchSearch = !q
       || d.filename?.toLowerCase().includes(q)
       || d.source?.toLowerCase().includes(q)
+      || d.programme?.toLowerCase().includes(q)
       || d.sector?.toLowerCase().includes(q);
     const matchType   = filterType   === 'All' || fileExt(d.filename) === filterType;
-    const matchSource = filterSource === 'All' || (d.source ?? '').trim() === filterSource;
+    const matchSource = filterSource === 'All' || (d.programme ?? '').trim() === filterSource;
     const matchTag    = filterTag    === 'All' || (d.sector ?? '').trim() === filterTag;
     return matchSearch && matchType && matchSource && matchTag;
   });
-  const allSelected = filtered.length > 0 && selected.size === filtered.length;
-  const someSelected = selected.size > 0 && !allSelected;
 
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(filtered.map(d => d.documentId)));
+  // Pagination is client-side: the API returns the full list.
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageRows = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+
+  // "Select all" applies to the rows visible on the current page.
+  const pageSelectedCount = pageRows.filter(d => selected.has(d.documentId)).length;
+  const allSelected = pageRows.length > 0 && pageSelectedCount === pageRows.length;
+  const someSelected = pageSelectedCount > 0 && !allSelected;
+
+  const toggleAll = () => {
+    const n = new Set(selected);
+    if (allSelected) pageRows.forEach(d => n.delete(d.documentId));
+    else pageRows.forEach(d => n.add(d.documentId));
+    setSelected(n);
+  };
   const toggleOne = (id: string) => {
     const n = new Set(selected);
     if (n.has(id)) n.delete(id); else n.add(id);
     setSelected(n);
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm(`Delete ${id}?`)) return;
-    setDeleting(id);
-    try {
-      await apiRequest(ENDPOINTS.document(id), { method: 'DELETE' });
-      setDocuments(prev => prev.filter(d => d.documentId !== id));
-      setSelected(prev => { const n = new Set(prev); n.delete(id); return n; });
-    } catch (err) { alert(err instanceof Error ? err.message : 'Delete failed'); }
-    finally { setDeleting(null); }
+  const nameFor = (id: string) => documents.find(d => d.documentId === id)?.filename ?? id;
+
+  // Deletes sequentially so one failure does not block the rest, then reports each failure.
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteErrors([]);
+    const failures: string[] = [];
+    const removed = new Set<string>();
+    for (const id of pendingDelete) {
+      try {
+        await apiRequest(ENDPOINTS.document(id), { method: 'DELETE' });
+        removed.add(id);
+      } catch (err) {
+        failures.push(`${nameFor(id)}: ${err instanceof Error ? err.message : 'Delete failed'}`);
+      }
+    }
+    setDocuments(prev => prev.filter(d => !removed.has(d.documentId)));
+    setSelected(prev => { const n = new Set(prev); removed.forEach(id => n.delete(id)); return n; });
+    setDeleteErrors(failures);
+    setPendingDelete(null);
+    setDeleting(false);
   };
+
+  const pendingNames = (pendingDelete ?? []).map(nameFor);
+
+  // Page numbers to render: current page plus up to two neighbours on each side.
+  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1)
+    .filter(p => Math.abs(p - currentPage) <= 2);
+  const rangeStart = filtered.length === 0 ? 0 : pageStart + 1;
+  const rangeEnd = Math.min(pageStart + PAGE_SIZE, filtered.length);
 
   return (
     /* Main content: padding 32px, gap 24px */
@@ -331,6 +383,21 @@ export default function DocumentsPage() {
         </div>
       )}
 
+      {/* Delete failures */}
+      {deleteErrors.length > 0 && (
+        <div role="alert" style={{
+          padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca',
+          borderRadius: '10px', fontFamily: 'Inter', fontSize: '0.875rem', color: '#dc2626',
+          display: 'flex', flexDirection: 'column', gap: '4px',
+        }}>
+          <strong style={{ fontWeight: 600 }}>
+            {deleteErrors.length === 1 ? 'Could not delete 1 file:' : `Could not delete ${deleteErrors.length} files:`}
+          </strong>
+          {deleteErrors.map((msg, i) => <span key={i}>{msg}</span>)}
+          <button onClick={() => setDeleteErrors([])} style={{ alignSelf: 'flex-start', background: 'none', border: 'none', color: '#2563EB', cursor: 'pointer', fontFamily: 'Inter', fontSize: '0.875rem', textDecoration: 'underline', padding: 0 }}>Dismiss</button>
+        </div>
+      )}
+
       {/* All files card: bg #FFFFFF, border #E5E7EB, radius 16px */}
       <div style={{
         background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)',
@@ -375,7 +442,8 @@ export default function DocumentsPage() {
                 type="text"
                 placeholder="Search names and descriptions"
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                aria-label="Search documents"
+                onChange={e => { setSearch(e.target.value); setPage(1); }}
                 style={{
                   flex: 1, border: 'none', outline: 'none', background: 'transparent',
                   fontFamily: 'Inter', fontWeight: 400, fontSize: '0.8125rem', lineHeight: '16px', color: 'var(--c-text-2)',
@@ -383,9 +451,9 @@ export default function DocumentsPage() {
               />
             </div>
             {/* Filter dropdowns — options derived from loaded documents */}
-            <FilterDropdown prefix="File type" value={filterType}   options={typeOptions}   onChange={v => { setFilterType(v);   setSelected(new Set()); }} />
-            <FilterDropdown prefix="Source"    value={filterSource} options={sourceOptions} onChange={v => { setFilterSource(v); setSelected(new Set()); }} />
-            <FilterDropdown prefix="Tag"       value={filterTag}    options={tagOptions}    onChange={v => { setFilterTag(v);    setSelected(new Set()); }} />
+            <FilterDropdown prefix="File type" value={filterType}   options={typeOptions}   onChange={v => { setFilterType(v);   setSelected(new Set()); setPage(1); }} />
+            <FilterDropdown prefix="Source"    value={filterSource} options={sourceOptions} onChange={v => { setFilterSource(v); setSelected(new Set()); setPage(1); }} />
+            <FilterDropdown prefix="Tag"       value={filterTag}    options={tagOptions}    onChange={v => { setFilterTag(v);    setSelected(new Set()); setPage(1); }} />
           </div>
         </div>
 
@@ -401,16 +469,13 @@ export default function DocumentsPage() {
               {selected.size} file{selected.size !== 1 ? 's' : ''} selected
             </span>
             <div style={{ width: '1px', height: '18px', background: 'var(--c-active-icon)' }} />
-            <button style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'Inter', fontWeight: 500, fontSize: '0.75rem', color: 'var(--c-text-2)' }}>
-              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="#374151" strokeWidth={1.7}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-              </svg>
-              Download
-            </button>
-            <button style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'Inter', fontWeight: 500, fontSize: '0.75rem', color: '#DC2626' }}>
-              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="#DC2626" strokeWidth={1.7}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
+            {/* ADR: no bulk Download | the API has no download endpoint yet */}
+            <button
+              onClick={() => setPendingDelete(Array.from(selected))}
+              disabled={deleting}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'Inter', fontWeight: 500, fontSize: '0.75rem', color: '#DC2626' }}
+            >
+              <TrashIcon className="w-4 h-4" />
               Delete
             </button>
             <div style={{ flex: 1 }} />
@@ -447,7 +512,7 @@ export default function DocumentsPage() {
             {documents.length === 0 ? 'No documents yet. Upload your first document.' : 'No documents match your search.'}
           </div>
         ) : (
-          filtered.map(doc => {
+          pageRows.map(doc => {
             const isSel = selected.has(doc.documentId);
             return (
               /* Document row: height 60px, padding 0 16px, gap 12px, border-bottom #E5E7EB */
@@ -506,7 +571,7 @@ export default function DocumentsPage() {
 
                 {/* Source: Inter 400 12px #374151 */}
                 <span style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.75rem', lineHeight: '15px', color: 'var(--c-text-2)', width: '78px', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {doc.source ?? '—'}
+                  {doc.programme || '—'}
                 </span>
 
                 {/* Date: Inter 400 12px #6B7280 */}
@@ -524,9 +589,9 @@ export default function DocumentsPage() {
                         padding: '5px 8px', gap: '5px',
                         background: s.bg, borderRadius: '8px',
                       }}>
-                        <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke={s.color} strokeWidth={1.7}>
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
+                        <span style={{ display: 'flex', color: s.color }}>
+                          <CheckCircleIcon className="w-[13px] h-[13px]" />
+                        </span>
                         <span style={{
                           fontFamily: 'Inter', fontWeight: 500, fontSize: '0.75rem', lineHeight: '15px',
                           color: s.color,
@@ -540,8 +605,8 @@ export default function DocumentsPage() {
 
                 {/* Three-dot actions menu */}
                 <RowMenu
-                  disabled={deleting === doc.documentId}
-                  onDelete={() => handleDelete(doc.documentId)}
+                  disabled={deleting}
+                  onDelete={() => setPendingDelete([doc.documentId])}
                 />
               </div>
             );
@@ -554,42 +619,76 @@ export default function DocumentsPage() {
           justifyContent: 'space-between', alignItems: 'center', height: '64px', boxSizing: 'border-box',
         }}>
           <span style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.75rem', lineHeight: '15px', color: 'var(--c-text-3)' }}>
-            Showing {filtered.length} of {documents.length} files
+            Showing {rangeStart}–{rangeEnd} of {filtered.length} files
           </span>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-            {[1, 2, 3].map(p => (
+          {totalPages > 1 && (
+            <nav aria-label="Pagination" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
               <button
-                key={p}
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage === 1}
                 style={{
-                  padding: '8px 12px', height: '32px', borderRadius: '8px',
-                  background: p === 1 ? '#4893EC' : 'var(--c-bg-card)',
-                  border: p === 1 ? 'none' : '1px solid var(--c-border-1)',
-                  cursor: 'pointer',
-                  fontFamily: 'Inter',
-                  fontWeight: p === 1 ? 600 : 500,
-                  fontSize: '0.8125rem', lineHeight: '16px',
-                  color: p === 1 ? '#FFFFFF' : 'var(--c-text-2)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  boxSizing: 'border-box',
+                  ...PAGE_BUTTON,
+                  background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)',
+                  color: 'var(--c-text-2)', cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                  opacity: currentPage === 1 ? 0.5 : 1,
                 }}
               >
-                {p}
+                Previous
               </button>
-            ))}
-            <button style={{
-              padding: '8px 12px', height: '32px', borderRadius: '8px',
-              background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)', cursor: 'pointer',
-              fontFamily: 'Inter', fontWeight: 500, fontSize: '0.8125rem', lineHeight: '16px', color: 'var(--c-text-2)',
-              display: 'flex', alignItems: 'center', boxSizing: 'border-box',
-            }}>
-              Next
-            </button>
-            <span style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.8125rem', lineHeight: '16px', color: 'var(--c-text-3)' }}>
-              1–10 of 30
-            </span>
-          </div>
+              {pageNumbers.map(p => (
+                <button
+                  key={p}
+                  onClick={() => setPage(p)}
+                  aria-current={p === currentPage ? 'page' : undefined}
+                  style={{
+                    ...PAGE_BUTTON,
+                    background: p === currentPage ? '#4893EC' : 'var(--c-bg-card)',
+                    border: p === currentPage ? 'none' : '1px solid var(--c-border-1)',
+                    cursor: 'pointer',
+                    fontWeight: p === currentPage ? 600 : 500,
+                    color: p === currentPage ? '#FFFFFF' : 'var(--c-text-2)',
+                  }}
+                >
+                  {p}
+                </button>
+              ))}
+              <button
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage === totalPages}
+                style={{
+                  ...PAGE_BUTTON,
+                  background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)',
+                  color: 'var(--c-text-2)', cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                  opacity: currentPage === totalPages ? 0.5 : 1,
+                }}
+              >
+                Next
+              </button>
+            </nav>
+          )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={pendingDelete && pendingDelete.length > 1 ? `Delete ${pendingDelete.length} files?` : 'Delete file?'}
+        message={
+          <>
+            <p style={{ margin: '0 0 8px' }}>
+              This permanently removes {pendingDelete && pendingDelete.length > 1 ? 'these files' : 'this file'} and
+              their search data. This cannot be undone.
+            </p>
+            <ul style={{ margin: 0, paddingLeft: '18px', maxHeight: '120px', overflowY: 'auto' }}>
+              {pendingNames.map((n, i) => <li key={i} style={{ wordBreak: 'break-all' }}>{n}</li>)}
+            </ul>
+          </>
+        }
+        confirmLabel="Delete"
+        destructive
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

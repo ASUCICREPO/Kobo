@@ -10,8 +10,8 @@ import { confirmForgotPassword, forgotPassword } from '../lib/auth';
 const CARD: React.CSSProperties = {
   boxSizing: 'border-box',
   width: '446px',
-  background: '#FFFFFF',
-  border: '1px solid #D4D4D8',
+  background: 'var(--c-bg-card)',
+  border: '1px solid var(--c-border-2)',
   borderRadius: '16px',
   padding: '32px',
   display: 'flex',
@@ -24,14 +24,14 @@ const INPUT: React.CSSProperties = {
   width: '100%',
   height: '48px',
   padding: '0 14px',
-  border: '1px solid #D4D4D8',
+  border: '1px solid var(--c-border-2)',
   borderRadius: '10px',
   fontFamily: 'Inter, sans-serif',
   fontWeight: 400,
   fontSize: '15px',
   lineHeight: '24px',
-  color: '#18181B',
-  background: '#FAFAFA',
+  color: 'var(--c-text-1)',
+  background: 'var(--c-bg-alt)',
   outline: 'none',
 };
 
@@ -76,13 +76,14 @@ function OtpBoxes({ value, onChange }: { value: string[]; onChange: (v: string[]
 
   return (
     /* Code boxes: 56×56px each, 9px gap, border #D4D4D8, radius 10px */
-    <div style={{ display: 'flex', flexDirection: 'row', gap: '9px' }}>
+    <div role="group" aria-labelledby="otp-label" style={{ display: 'flex', flexDirection: 'row', gap: '9px' }}>
       {value.map((digit, i) => (
         <input
           key={i}
           ref={el => { refs.current[i] = el; }}
           type="text"
           inputMode="numeric"
+          aria-label={`Digit ${i + 1}`}
           maxLength={1}
           value={digit}
           onChange={handleChange(i)}
@@ -91,17 +92,17 @@ function OtpBoxes({ value, onChange }: { value: string[]; onChange: (v: string[]
           style={{
             boxSizing: 'border-box',
             width: '56px', height: '56px',
-            border: `1px solid ${digit ? '#4893EC' : '#D4D4D8'}`,
+            border: `1px solid ${digit ? '#4893EC' : 'var(--c-border-2)'}`,
             borderRadius: '10px',
-            background: '#FFFFFF',
+            background: 'var(--c-bg-card)',
             fontFamily: 'Inter, sans-serif', fontWeight: 600,
             fontSize: '24px', lineHeight: '32px',
-            color: '#18181B',
+            color: 'var(--c-text-1)',
             textAlign: 'center',
             outline: 'none',
           }}
           onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
-          onBlur={e => (e.currentTarget.style.borderColor = digit ? '#4893EC' : '#D4D4D8')}
+          onBlur={e => (e.currentTarget.style.borderColor = digit ? '#4893EC' : 'var(--c-border-2)')}
         />
       ))}
     </div>
@@ -166,19 +167,19 @@ function VerifyForm() {
   /* Success state */
   if (success) {
     return (
-      <div style={{ minHeight: '100vh', background: '#F7F7F7', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '25px' }}>
+      <div style={{ minHeight: '100vh', background: 'var(--c-bg-page)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '25px' }}>
         <Image src="/kobo-logo.png" alt="KoboToolbox" width={251} height={36} priority />
         <div style={{ ...CARD, alignItems: 'center', textAlign: 'center' }}>
-          <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#F0FDF4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="#15803D" strokeWidth={2}>
+          <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--c-status-green-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="28" height="28" fill="none" viewBox="0 0 24 24" stroke="var(--c-status-green)" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
             </svg>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: '#18181B', margin: 0 }}>
+            <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: 'var(--c-text-1)', margin: 0 }}>
               Password reset
             </h1>
-            <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: '#6B7280', margin: 0 }}>
+            <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: 'var(--c-text-3)', margin: 0 }}>
               Your password has been reset. Redirecting to login…
             </p>
           </div>
@@ -189,7 +190,7 @@ function VerifyForm() {
 
   return (
     <div style={{
-      minHeight: '100vh', background: '#F7F7F7',
+      minHeight: '100vh', background: 'var(--c-bg-page)',
       display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center',
       gap: '25px',
@@ -202,10 +203,10 @@ function VerifyForm() {
 
         {/* Header */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: '#18181B', margin: 0 }}>
+          <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: 'var(--c-text-1)', margin: 0 }}>
             {isReset ? 'Reset your password' : 'Verify your email'}
           </h1>
-          <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: '#6B7280', margin: 0 }}>
+          <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: 'var(--c-text-3)', margin: 0 }}>
             Enter the 6-digit code sent to your email.
           </p>
         </div>
@@ -214,8 +215,8 @@ function VerifyForm() {
         {error && (
           <div style={{
             padding: '12px 14px', borderRadius: '10px',
-            background: '#FEF2F2', border: '1px solid #FECACA',
-            fontFamily: 'Inter', fontSize: '14px', color: '#DC2626',
+            background: 'var(--c-status-red-bg)', border: '1px solid #FECACA',
+            fontFamily: 'Inter', fontSize: '14px', color: 'var(--c-status-red)',
           }}>
             {error}
           </div>
@@ -223,9 +224,9 @@ function VerifyForm() {
 
         {/* Code entry */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+          <span id="otp-label" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: 'var(--c-text-1)' }}>
             Verification code
-          </label>
+          </span>
           <OtpBoxes value={code} onChange={setCode} />
         </div>
 
@@ -233,37 +234,39 @@ function VerifyForm() {
         {isReset && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+              <label htmlFor="verify-new-password" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: 'var(--c-text-1)' }}>
                 New password
               </label>
               <input
+                id="verify-new-password"
                 type="password"
                 value={newPassword}
                 onChange={e => setNewPw(e.target.value)}
                 placeholder="At least 8 characters"
                 style={INPUT}
                 onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
-                onBlur={e => (e.currentTarget.style.borderColor = '#D4D4D8')}
+                onBlur={e => (e.currentTarget.style.borderColor = 'var(--c-border-2)')}
               />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+              <label htmlFor="verify-confirm-password" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: 'var(--c-text-1)' }}>
                 Confirm new password
               </label>
               <input
+                id="verify-confirm-password"
                 type="password"
                 value={confirmPw}
                 onChange={e => setConfirmPw(e.target.value)}
                 placeholder="Re-enter your new password"
                 style={{
                   ...INPUT,
-                  borderColor: confirmPw && confirmPw !== newPassword ? '#DC2626' : '#D4D4D8',
+                  borderColor: confirmPw && confirmPw !== newPassword ? '#DC2626' : 'var(--c-border-2)',
                 }}
                 onFocus={e => (e.currentTarget.style.borderColor = confirmPw !== newPassword ? '#DC2626' : '#4893EC')}
-                onBlur={e => (e.currentTarget.style.borderColor = confirmPw && confirmPw !== newPassword ? '#DC2626' : '#D4D4D8')}
+                onBlur={e => (e.currentTarget.style.borderColor = confirmPw && confirmPw !== newPassword ? '#DC2626' : 'var(--c-border-2)')}
               />
               {confirmPw && confirmPw !== newPassword && (
-                <span style={{ fontFamily: 'Inter', fontSize: '13px', color: '#DC2626' }}>
+                <span style={{ fontFamily: 'Inter', fontSize: '13px', color: 'var(--c-status-red)' }}>
                   Passwords do not match
                 </span>
               )}

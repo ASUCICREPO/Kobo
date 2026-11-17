@@ -6,8 +6,8 @@ import { usePathname } from 'next/navigation';
 const items = [
   { label: 'Edit Profile', href: '/settings/profile',     external: false },
   { label: 'Appearance',   href: '/settings/appearance',  external: false },
-  { label: 'Help',         href: '#',                     external: true  },
-  { label: 'About us',     href: '#',                     external: true  },
+  // Help and About us were removed because they had no destination URL.
+  // Add them back as external links (external: true) once the URLs are decided.
 ];
 
 function ExternalIcon() {

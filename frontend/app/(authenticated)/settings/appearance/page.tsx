@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useAppearance } from '../../../context/AppearanceContext';
 import SettingsNav from '../SettingsNav';
 
@@ -68,22 +67,6 @@ function SettingRow({
 export default function AppearancePage() {
   const { theme, textSize, setTheme, setTextSize } = useAppearance();
 
-  // Track the last-saved values to detect unsaved changes
-  const [saved, setSaved] = useState({ theme, textSize });
-  const isDirty = theme !== saved.theme || textSize !== saved.textSize;
-
-  const handleSave = () => {
-    // AppearanceContext already persists to localStorage on every change.
-    // "Save" just marks the current state as the new baseline.
-    setSaved({ theme, textSize });
-  };
-
-  const handleClear = () => {
-    // Revert to last-saved values
-    setTheme(saved.theme);
-    setTextSize(saved.textSize);
-  };
-
   return (
     /* main-content: padding 32px, gap 24px */
     <div style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -121,49 +104,9 @@ export default function AppearancePage() {
                 Appearance
               </h2>
               <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--c-text-sub)', margin: 0 }}>
-                Customize your workspace logo, theme, and text size.
+                Customize your workspace theme and text size.
               </p>
             </div>
-
-            {/* ── Company logo row ── */}
-            <SettingRow label="Company logo" desc="Update your company logo.">
-              <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '12px', flex: 1 }}>
-                {/* Logo placeholder: 48×48, bg #F9FAFB, border #E5E7EB, radius 10px */}
-                <div style={{
-                  width: '48px', height: '48px', flexShrink: 0,
-                  background: 'var(--c-bg-alt)', border: '1px solid var(--c-border-1)', borderRadius: '10px',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                }}>
-                  <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="#D1D5DC" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5z" />
-                  </svg>
-                </div>
-                {/* Replace logo: 113×34, border #E5E7EB, radius 10px */}
-                <button style={{
-                  boxSizing: 'border-box',
-                  padding: '6px 12px', height: '34px', flexShrink: 0,
-                  background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)', borderRadius: '10px',
-                  cursor: 'pointer',
-                  fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem',
-                  lineHeight: '20px', color: 'var(--c-text-btn)',
-                }}>
-                  Replace logo
-                </button>
-                {/* Spacer + Remove */}
-                <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-end' }}>
-                  <button style={{
-                    boxSizing: 'border-box',
-                    padding: '6px 12px', height: '34px',
-                    background: 'var(--c-bg-card)', border: '1px solid var(--c-border-1)', borderRadius: '10px',
-                    cursor: 'pointer',
-                    fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem',
-                    lineHeight: '20px', color: '#FB2C36',
-                  }}>
-                    Remove
-                  </button>
-                </div>
-              </div>
-            </SettingRow>
 
             {/* ── Interface theme row ── */}
             <SettingRow label="Interface theme" desc="Select or customize your UI theme.">
@@ -257,62 +200,6 @@ export default function AppearancePage() {
           </div>
         </div>
       </div>
-
-      {/* save-settings row — only shown when there are unsaved changes */}
-      {isDirty && (
-      <div style={{
-        position: 'sticky', bottom: 0,
-        background: 'var(--c-bg-page)',
-        paddingTop: '8px', paddingBottom: '16px',
-        display: 'flex', flexDirection: 'row',
-        alignItems: 'center',
-        gap: '25px', paddingLeft: '0px',
-      }}>
-        {/* Left: clock + timing text */}
-        <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px', flex: 1 }}>
-          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="var(--c-text-muted2)" strokeWidth={1.7}>
-            <circle cx="12" cy="12" r="9" />
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 3" />
-          </svg>
-          <span style={{ fontFamily: 'Inter, sans-serif', fontWeight: 400, fontSize: '0.75rem', lineHeight: '18px', color: 'var(--c-text-muted2)' }}>
-            Changes reach the assistant within a minute of saving.
-          </span>
-        </div>
-        {/* Right: Clear + Save changes */}
-        <div style={{ display: 'flex', flexDirection: 'row', gap: '10px' }}>
-          {/* Clear: reverts to last-saved state */}
-          <button
-            onClick={handleClear}
-            style={{
-              boxSizing: 'border-box',
-              display: 'flex', justifyContent: 'center', alignItems: 'center',
-              padding: '0px 16px', width: '65px', height: '42px',
-              background: 'var(--c-bg-card)', border: '1px solid var(--c-border-clear)', borderRadius: '8px',
-              cursor: 'pointer',
-              fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem',
-              lineHeight: '17px', color: 'var(--c-text-dark)',
-            }}
-          >
-            Clear
-          </button>
-          {/* Save changes: bg #4893EC, border #4893EC, radius 8px, 119×42px */}
-          <button
-            onClick={handleSave}
-            style={{
-              boxSizing: 'border-box',
-              display: 'flex', justifyContent: 'center', alignItems: 'center',
-              padding: '0 20px', height: '42px', whiteSpace: 'nowrap' as const,
-              background: '#4893EC', border: '1px solid #4893EC', borderRadius: '8px',
-              cursor: 'pointer',
-              fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem',
-              lineHeight: '17px', color: '#FFFFFF',
-            }}
-          >
-            Save changes
-          </button>
-        </div>
-      </div>
-      )}
     </div>
   );
 }

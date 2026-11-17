@@ -26,7 +26,7 @@
   --c-text-4:       #9CA3AF;
   --c-text-heading: #1E2939;
   --c-text-sub:     #6A7282;
-  --c-text-muted:   #99A1AF;
+  --c-text-muted:   #6B7280; /* 4.8:1 on white (was #99A1AF at 2.6:1) */
   --c-text-dark:    #202938;
   --c-text-muted2:  #6C7380;
   --c-text-btn:     #4A5565;
@@ -70,7 +70,7 @@ html.dark {
   --c-text-4:       #64748b;
   --c-text-heading: #f1f5f9;
   --c-text-sub:     #94a3b8;
-  --c-text-muted:   #64748b;
+  --c-text-muted:   #94a3b8;
   --c-text-dark:    #f1f5f9;
   --c-text-muted2:  #94a3b8;
   --c-text-btn:     #e2e8f0;
@@ -106,6 +106,13 @@ body {
 html.text-size-small  { font-size: 13px; }
 html.text-size-medium { font-size: 16px; }
 html.text-size-large  { font-size: 19px; }
+
+/* Visible keyboard focus. !important is needed because many controls set
+   outline: none in inline styles, which would otherwise win. */
+:focus-visible {
+  outline: 2px solid #4893EC !important;
+  outline-offset: 2px;
+}
 
 /* OTP — hide number spinners */
 input[type=number]::-webkit-outer-spin-button,

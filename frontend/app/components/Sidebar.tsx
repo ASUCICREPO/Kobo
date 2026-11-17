@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { signOut } from '../lib/auth';
 
 interface NavItem {
   label: string;
@@ -154,7 +155,7 @@ export default function Sidebar() {
 
       {/* Log out: Inter 500 14px #EF4444 */}
       <button
-        onClick={() => { window.location.href = '/login'; }}
+        onClick={signOut}
         style={{
           display: 'flex',
           flexDirection: 'row',

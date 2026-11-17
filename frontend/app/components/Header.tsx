@@ -36,39 +36,8 @@ export default function Header() {
         style={{ width: '196px', height: '28px' }}
       />
 
-      {/* Right side: search + bell + user info */}
+      {/* Right side: user info */}
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '16px' }}>
-        {/* Search button: 40×40 circle bg #F3F4F6 */}
-        <button
-          style={{
-            width: '40px', height: '40px',
-            background: 'var(--c-bg-subtle)', borderRadius: '20px',
-            border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
-          aria-label="Search"
-        >
-          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#6B7280" strokeWidth={2}>
-            <circle cx="11" cy="11" r="7" />
-            <path strokeLinecap="round" d="M21 21l-4.35-4.35" />
-          </svg>
-        </button>
-
-        {/* Bell button: 40×40 circle bg #F3F4F6 */}
-        <button
-          style={{
-            width: '40px', height: '40px',
-            background: 'var(--c-bg-subtle)', borderRadius: '20px',
-            border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}
-          aria-label="Notifications"
-        >
-          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#6B7280" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 00-9.33-5.002A6 6 0 006 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-          </svg>
-        </button>
-
         {/* User info: name + email, gap 2px */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
           <span style={{

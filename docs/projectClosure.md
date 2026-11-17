@@ -231,11 +231,11 @@ Each document is saved with a sector, a survey setting (for example household, s
 
 ##### Feature 3: Document ingestion
 
-Every document is split the same way: at markdown headings, with very small pieces merged into a neighbour and very large pieces split with overlap. Each chunk is embedded and stored with a stable ID, so storing a document again replaces its passages. The ingestion step reads Markdown and plain text files. A command-line script can also load a set of documents from a manifest file.
+Every document is split the same way: at markdown headings, with very small pieces merged into a neighbour and very large pieces split with overlap. Each chunk is embedded and stored with an ID built from the file name and the chunk position, so re-running the command-line script replaces a document's passages. The admin app gives each upload a new document ID, so uploading a file twice creates two documents, but their passages still share the file-name-based IDs. The ingestion step accepts only Markdown and plain text files; the upload page enforces the same rule. A command-line script can also load a set of documents from a manifest file.
 
 ##### Feature 4: Admin web app
 
-Administrators sign in, upload documents with their tags, see each document's status, delete documents (which removes their passages), and try searches. The app also stores per-user preferences such as theme and text size.
+Administrators sign in, upload documents with their tags, see each document's status, delete one or several documents (which removes their passages), and try searches. Only users in the `kobo-admin` Cognito group can use the admin pages. Theme and text size are stored in the browser, so each browser keeps its own choice. The profile (full name and organization) is stored per user on the server.
 
 ##### Feature 5: Evaluation review step
 
@@ -291,7 +291,8 @@ Other improvements the project notes point to:
 - A reranker or keyword matching to improve ranking for short or paraphrased queries
 - Tuning the minimum relevance score, which is a provisional starting value
 - Security hardening that the stack records as deferred: multi-factor authentication, a web application firewall, API Gateway request validators, and access logging on the documents bucket
-- CloudWatch alarms and a dashboard for the sync queue, the dead-letter queue and the API
+- A CloudWatch dashboard. Alarms for the dead-letter queue, ingest errors and API 5XX responses are in place.
+- Using the document ID, not the file name, as the passage ID prefix, so files with the same name never share passages
 - Support for an open-weight embedding model
 
 ### Decisions to confirm before production use

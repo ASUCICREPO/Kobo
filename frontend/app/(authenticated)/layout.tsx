@@ -1,11 +1,32 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
+import { getIdToken } from '../lib/auth';
 
 export default function AuthenticatedLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
+  const [authorized, setAuthorized] = useState(false);
+
+  // Route guard: render nothing until a stored token is confirmed.
+  // Tokens live in localStorage, so this can only run on the client.
+  useEffect(() => {
+    if (getIdToken()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
+      setAuthorized(true);
+    } else {
+      router.replace('/login');
+    }
+  }, [router]);
+
+  if (!authorized) return null;
+
   return (
     /*
       height: 100vh + overflow: hidden on the outer shell means the
