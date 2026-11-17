@@ -3,6 +3,7 @@ import './globals.css';
 import { AppearanceProvider } from './context/AppearanceContext';
 import { UserProvider } from './context/UserContext';
 import { Inter } from 'next/font/google';
+import Script from 'next/script';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
@@ -15,8 +16,13 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={inter.variable}>
+    // suppressHydrationWarning: the init script below adds theme classes to <html> before React hydrates.
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className={inter.className}>
+        {/* Applies the saved theme and text size before first paint so there is no light flash. */}
+        <Script id="appearance-init" strategy="beforeInteractive">
+          {`try{var d=document.documentElement,t=localStorage.getItem('kobo-theme'),s=localStorage.getItem('kobo-textsize');if(t==='dark')d.classList.add('dark');if(s==='small'||s==='medium'||s==='large')d.classList.add('text-size-'+s);}catch(e){}`}
+        </Script>
         <AppearanceProvider>
           <UserProvider>
             {children}

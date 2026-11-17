@@ -10,8 +10,8 @@ import { forgotPassword } from '../lib/auth';
 const CARD: React.CSSProperties = {
   boxSizing: 'border-box',
   width: '446px',
-  background: '#FFFFFF',
-  border: '1px solid #D4D4D8',
+  background: 'var(--c-bg-card)',
+  border: '1px solid var(--c-border-2)',
   borderRadius: '16px',
   padding: '32px',
   display: 'flex',
@@ -24,14 +24,14 @@ const INPUT: React.CSSProperties = {
   width: '100%',
   height: '48px',
   padding: '0 14px',
-  border: '1px solid #D4D4D8',
+  border: '1px solid var(--c-border-2)',
   borderRadius: '10px',
   fontFamily: 'Inter, sans-serif',
   fontWeight: 400,
   fontSize: '15px',
   lineHeight: '24px',
-  color: '#18181B',
-  background: '#FAFAFA',
+  color: 'var(--c-text-1)',
+  background: 'var(--c-bg-alt)',
   outline: 'none',
 };
 
@@ -60,7 +60,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div style={{
-      minHeight: '100vh', background: '#F7F7F7',
+      minHeight: '100vh', background: 'var(--c-bg-page)',
       display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center',
       gap: '25px',
@@ -72,10 +72,10 @@ export default function ForgotPasswordPage() {
       <div style={CARD}>
         {/* Header */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: '#18181B', margin: 0 }}>
+          <h1 style={{ fontFamily: 'Inter', fontWeight: 600, fontSize: '24px', lineHeight: '36px', color: 'var(--c-text-1)', margin: 0 }}>
             Forgot password?
           </h1>
-          <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: '#6B7280', margin: 0 }}>
+          <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '15px', lineHeight: '24px', color: 'var(--c-text-3)', margin: 0 }}>
             Enter your email address to receive a verification code.
           </p>
         </div>
@@ -85,18 +85,19 @@ export default function ForgotPasswordPage() {
           {error && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: '#FEF2F2', border: '1px solid #FECACA',
-              fontFamily: 'Inter', fontSize: '14px', color: '#DC2626',
+              background: 'var(--c-status-red-bg)', border: '1px solid #FECACA',
+              fontFamily: 'Inter', fontSize: '14px', color: 'var(--c-status-red)',
             }}>
               {error}
             </div>
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: '#18181B' }}>
+            <label htmlFor="forgot-email" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '14px', lineHeight: '24px', color: 'var(--c-text-1)' }}>
               Email address
             </label>
             <input
+              id="forgot-email"
               type="email"
               required
               value={email}
@@ -104,7 +105,7 @@ export default function ForgotPasswordPage() {
               placeholder="Enter your email address"
               style={INPUT}
               onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
-              onBlur={e => (e.currentTarget.style.borderColor = '#D4D4D8')}
+              onBlur={e => (e.currentTarget.style.borderColor = 'var(--c-border-2)')}
             />
           </div>
 

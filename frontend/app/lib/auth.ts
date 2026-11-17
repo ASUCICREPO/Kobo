@@ -1,6 +1,6 @@
 'use client';
 
-import { COGNITO_USER_POOL_ID, COGNITO_CLIENT_ID } from '../config/api';
+import { COGNITO_CLIENT_ID, getRegion } from '../config/api';
 
 /** Keys used in localStorage */
 const STORAGE_KEYS = {
@@ -109,24 +109,31 @@ export function getAccessToken(): string | null {
   return localStorage.getItem(STORAGE_KEYS.accessToken);
 }
 
-/** Returns the stored user email. */
-export function getEmail(): string {
-  if (typeof window === 'undefined') return '';
-  return localStorage.getItem(STORAGE_KEYS.email) ?? '';
-}
-
-/** Clears all auth tokens and redirects to login. */
+/**
+ * Clears all auth tokens, revokes the refresh token at Cognito (best effort),
+ * and redirects to login. Local tokens are removed first so a failed network
+ * call can never leave the user signed in.
+ */
 export function signOut(): void {
+  const refreshToken = localStorage.getItem(STORAGE_KEYS.refreshToken);
   Object.values(STORAGE_KEYS).forEach(key => localStorage.removeItem(key));
+
+  if (refreshToken) {
+    try {
+      // keepalive lets the request finish after the page navigates away
+      void fetch(`https://cognito-idp.${getRegion()}.amazonaws.com/`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/x-amz-json-1.1',
+          'X-Amz-Target': 'AWSCognitoIdentityProviderService.RevokeToken',
+        },
+        body: JSON.stringify({ ClientId: COGNITO_CLIENT_ID, Token: refreshToken }),
+      }).catch(() => {});
+    } catch {
+      // config problem or fetch unavailable - local sign-out already done
+    }
+  }
+
   window.location.href = '/login';
-}
-
-/** True if there is a stored token (basic check — no expiry validation). */
-export function isAuthenticated(): boolean {
-  return !!getIdToken();
-}
-
-/** Derive region from User Pool ID (format: region_xxx). */
-function getRegion(): string {
-  return COGNITO_USER_POOL_ID.split('_')[0] ?? 'us-west-2';
 }

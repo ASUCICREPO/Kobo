@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import SettingsNav from '../SettingsNav';
 import { apiRequest } from '../../../lib/apiClient';
 import { ENDPOINTS } from '../../../config/api';
@@ -25,28 +25,28 @@ const INPUT_READONLY: React.CSSProperties = {
   color: 'var(--c-text-sub)', cursor: 'not-allowed',
 };
 
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+function FormField({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
     /* field: flex column, gap 6px, height 66px */
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <span style={LABEL}>{label}</span>
+      <label htmlFor={htmlFor} style={LABEL}>{label}</label>
       {children}
     </div>
   );
 }
 
 export default function ProfilePage() {
-  const { setDisplayName, setOrganization } = useUser();
+  const { setDisplayName } = useUser();
   const [form, setForm] = useState<Settings>({ fullName: '', email: '', organization: '', role: 'Administrator' });
   const [savedForm, setSavedForm] = useState<Settings>({ fullName: '', email: '', organization: '', role: 'Administrator' });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ show: boolean; ok: boolean; msg: string }>({ show: false, ok: true, msg: '' });
 
   // Dirty check — only show save bar when something changed from last-saved state
-  const isDirty = !loading && (
+  const isDirty = !loading && !loadError && (
     form.fullName    !== savedForm.fullName    ||
-    form.email       !== savedForm.email       ||
     form.organization !== savedForm.organization
   );
 
@@ -55,16 +55,22 @@ export default function ProfilePage() {
     setTimeout(() => setToast(t => ({ ...t, show: false })), 4000);
   };
 
-  useEffect(() => {
+  const loadProfile = useCallback(() => {
+    setLoading(true);
+    setLoadError('');
     apiRequest<{ settings: Settings }>(ENDPOINTS.settings)
       .then(d => {
         const loaded = { ...d.settings, role: d.settings.role ?? 'Administrator' };
         setForm(loaded);
         setSavedForm(loaded); // capture baseline — no unsaved changes on load
       })
-      .catch(() => {})
+      // The form stays hidden on failure so blank fields can never be saved over real data.
+      .catch(err => setLoadError(err instanceof Error ? err.message : 'Failed to load profile.'))
       .finally(() => setLoading(false));
   }, []);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data load on mount
+  useEffect(() => { loadProfile(); }, [loadProfile]);
 
   const handleSave = async () => {
     if (!form.fullName.trim()) { showToast(false, 'Full name is required.'); return; }
@@ -75,7 +81,6 @@ export default function ProfilePage() {
         body: { fullName: form.fullName, email: form.email, organization: form.organization },
       });
       setDisplayName(form.fullName);
-      setOrganization(form.organization);
       setSavedForm({ ...form }); // mark current as saved baseline
       showToast(true, 'Profile updated successfully.');
     } catch (err) {
@@ -160,10 +165,20 @@ export default function ProfilePage() {
                 <div key={i} style={{ height: '40px', background: 'var(--c-bg-subtle)', borderRadius: '10px', animation: 'pulse 2s infinite' }} />
               ))}
             </div>
+          ) : loadError ? (
+            <div role="alert" style={{
+              padding: '12px 16px', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px',
+              fontFamily: 'Inter, sans-serif', fontSize: '0.875rem', color: '#DC2626',
+              display: 'flex', alignItems: 'center', gap: '8px',
+            }}>
+              {loadError}
+              <button onClick={loadProfile} style={{ background: 'none', border: 'none', color: '#2563EB', cursor: 'pointer', fontFamily: 'Inter, sans-serif', fontSize: '0.875rem', textDecoration: 'underline' }}>Retry</button>
+            </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <FormField label="Full name">
+              <FormField label="Full name" htmlFor="profile-name">
                 <input
+                  id="profile-name"
                   type="text"
                   value={form.fullName}
                   onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))}
@@ -174,20 +189,21 @@ export default function ProfilePage() {
                 />
               </FormField>
 
-              <FormField label="Email">
+              {/* Read-only: this value is stored in DynamoDB only. It does not change the Cognito login email. */}
+              <FormField label="Email" htmlFor="profile-email">
                 <input
+                  id="profile-email"
                   type="email"
                   value={form.email}
-                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                  readOnly
                   placeholder="Your email address"
-                  style={INPUT}
-                  onFocus={e => (e.currentTarget.style.borderColor = '#4893EC')}
-                  onBlur={e => (e.currentTarget.style.borderColor = getComputedStyle(document.documentElement).getPropertyValue('--c-border-1').trim())}
+                  style={INPUT_READONLY}
                 />
               </FormField>
 
-              <FormField label="Organization">
+              <FormField label="Organization" htmlFor="profile-org">
                 <input
+                  id="profile-org"
                   type="text"
                   value={form.organization}
                   onChange={e => setForm(f => ({ ...f, organization: e.target.value }))}
@@ -199,8 +215,9 @@ export default function ProfilePage() {
               </FormField>
 
               {/* Role: read-only, bg #F9FAFB, border #F3F4F6, color #6A7282 */}
-              <FormField label="Role">
+              <FormField label="Role" htmlFor="profile-role">
                 <input
+                  id="profile-role"
                   type="text"
                   value={form.role}
                   disabled

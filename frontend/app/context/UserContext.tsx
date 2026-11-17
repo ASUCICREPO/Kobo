@@ -1,23 +1,23 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { getIdToken, getAccessToken } from '../lib/auth';
-import { API_BASE_URL, COGNITO_USER_POOL_ID } from '../config/api';
+import { apiRequest } from '../lib/apiClient';
+import { ENDPOINTS, getRegion } from '../config/api';
 
 interface UserContextValue {
   displayName: string;
   email: string;
-  organization: string;
   setDisplayName: (name: string) => void;
-  setOrganization: (org: string) => void;
+  /** Re-read the signed-in user. Call after login, because this provider outlives page navigation. */
+  refreshUser: () => void;
 }
 
 const UserContext = createContext<UserContextValue>({
   displayName: '',
   email: '',
-  organization: '',
   setDisplayName: () => {},
-  setOrganization: () => {},
+  refreshUser: () => {},
 });
 
 /** Decode the JWT payload — no library needed, just base64. */
@@ -38,17 +38,11 @@ function nameFromEmail(email: string): string {
     .replace(/\b\w/g, c => c.toUpperCase());
 }
 
-/** Derive AWS region from User Pool ID (format: region_xxxx). */
-function regionFromPoolId(): string {
-  return COGNITO_USER_POOL_ID.split('_')[0] || 'us-west-2';
-}
-
 export function UserProvider({ children }: { children: ReactNode }) {
   const [displayName, setDisplayNameState] = useState('');
   const [email, setEmail]                   = useState('');
-  const [organization, setOrganizationState] = useState('');
 
-  useEffect(() => {
+  const refreshUser = useCallback(() => {
     const idToken = getIdToken();
     if (!idToken) return;
 
@@ -57,7 +51,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     // It always contains `email`. It may contain `name` if set as a Cognito attribute.
     const claims = decodeJwtClaims(idToken);
     const jwtEmail = claims['email'] ?? '';
-    if (jwtEmail) setEmail(jwtEmail);
+    setEmail(jwtEmail);
 
     if (claims['name']) {
       // Cognito user has a `name` attribute set — use it directly.
@@ -72,44 +66,51 @@ export function UserProvider({ children }: { children: ReactNode }) {
     // This is useful if the Cognito user has `name`, `given_name`, etc. set.
     const accessToken = getAccessToken();
     if (accessToken) {
-      const cognitoEndpoint = `https://cognito-idp.${regionFromPoolId()}.amazonaws.com/`;
-      fetch(cognitoEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-amz-json-1.1',
-          'X-Amz-Target': 'AWSCognitoIdentityProviderService.GetUser',
-        },
-        body: JSON.stringify({ AccessToken: accessToken }),
-      })
-        .then(r => r.ok ? r.json() : null)
-        .then((data: { UserAttributes?: { Name: string; Value: string }[] } | null) => {
-          const attrs: Record<string, string> = {};
-          (data?.UserAttributes ?? []).forEach(a => { attrs[a.Name] = a.Value; });
-          if (attrs['email']) setEmail(attrs['email']);
-          if (attrs['name']) setDisplayNameState(attrs['name']);
-          // given_name + family_name fallback
-          else if (attrs['given_name'] || attrs['family_name']) {
-            setDisplayNameState(`${attrs['given_name'] ?? ''} ${attrs['family_name'] ?? ''}`.trim());
-          }
+      let cognitoEndpoint = '';
+      try {
+        cognitoEndpoint = `https://cognito-idp.${getRegion()}.amazonaws.com/`;
+      } catch {
+        // misconfigured env - the JWT fallback above is still shown
+      }
+      if (cognitoEndpoint) {
+        fetch(cognitoEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-amz-json-1.1',
+            'X-Amz-Target': 'AWSCognitoIdentityProviderService.GetUser',
+          },
+          body: JSON.stringify({ AccessToken: accessToken }),
         })
-        .catch(() => {}); // silent — JWT fallback is sufficient
+          .then(r => r.ok ? r.json() : null)
+          .then((data: { UserAttributes?: { Name: string; Value: string }[] } | null) => {
+            const attrs: Record<string, string> = {};
+            (data?.UserAttributes ?? []).forEach(a => { attrs[a.Name] = a.Value; });
+            if (attrs['email']) setEmail(attrs['email']);
+            if (attrs['name']) setDisplayNameState(attrs['name']);
+            // given_name + family_name fallback
+            else if (attrs['given_name'] || attrs['family_name']) {
+              setDisplayNameState(`${attrs['given_name'] ?? ''} ${attrs['family_name'] ?? ''}`.trim());
+            }
+          })
+          .catch(() => {}); // silent — JWT fallback is sufficient
+      }
     }
 
     // ── Step 3: Fetch from the settings API — DynamoDB is source of truth ─
-    // This is where the user's saved fullName, email, and organization live.
+    // This is where the user's saved fullName and email live.
     // It always wins and overwrites anything from JWT/Cognito.
-    fetch(`${API_BASE_URL}/settings`, {
-      headers: { Authorization: `Bearer ${idToken}` },
-    })
-      .then(r => r.ok ? r.json() : null)
-      .then((data: { settings?: { fullName?: string; email?: string; organization?: string } } | null) => {
+    // apiRequest refreshes an expired token first, unlike a bare fetch.
+    apiRequest<{ settings?: { fullName?: string; email?: string } }>(ENDPOINTS.settings)
+      .then(data => {
         const s = data?.settings;
-        if (s?.fullName)    setDisplayNameState(s.fullName);
-        if (s?.email)       setEmail(s.email);
-        if (s?.organization) setOrganizationState(s.organization);
+        if (s?.fullName) setDisplayNameState(s.fullName);
+        if (s?.email)    setEmail(s.email);
       })
       .catch(() => {}); // silent — JWT / Cognito fallback is good enough
   }, []);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load from localStorage/API after mount
+  useEffect(() => { refreshUser(); }, [refreshUser]);
 
   /**
    * Called after the user saves their profile.
@@ -117,10 +118,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
    * (Auth tokens still live in localStorage — that's unavoidable for a browser SPA.)
    */
   const setDisplayName = (name: string) => setDisplayNameState(name);
-  const setOrganization = (org: string) => setOrganizationState(org);
 
   return (
-    <UserContext.Provider value={{ displayName, email, organization, setDisplayName, setOrganization }}>
+    <UserContext.Provider value={{ displayName, email, setDisplayName, refreshUser }}>
       {children}
     </UserContext.Provider>
   );

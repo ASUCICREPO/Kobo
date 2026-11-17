@@ -4,8 +4,10 @@ import { useState, useRef, DragEvent, ChangeEvent, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiRequest } from '../../lib/apiClient';
 import { ENDPOINTS } from '../../config/api';
+import { SECTORS, SectorOption } from '../../config/sectors';
 
-const SECTORS   = ['Wash', 'Nutrition', 'Shelter', 'Health', 'Education', 'Food Security'];
+const ALLOWED_EXTENSIONS = ['.md', '.txt'];
+const MAX_FILE_SIZE_BYTES = 52_428_800; // matches the server-side 50 MB limit
 const SOURCES   = ['UNICEF', 'WHO', 'WFP', 'OCHA', 'IFRC', 'Sphere', 'JMP', 'MICS7', 'SMOSS', 'Other'];
 const SETTINGS  = ['household', 'school', 'health-facility', 'emergency', 'provider', 'any'];
 const DOC_TYPES = ['Questionnaire', 'Guidance', 'Standards', 'Reference', 'Inspection'];
@@ -36,15 +38,19 @@ const SELECT_BASE: React.CSSProperties = {
   cursor: 'pointer',
 };
 
-function SelectField({ value, onChange, options }: {
+function SelectField({ id, value, onChange, options }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
-  options: string[];
+  options: (string | SectorOption)[];
 }) {
   return (
     <div style={{ position: 'relative', width: '100%' }}>
-      <select value={value} onChange={e => onChange(e.target.value)} style={SELECT_BASE}>
-        {options.map(o => <option key={o}>{o}</option>)}
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} style={SELECT_BASE}>
+        {options.map(o => {
+          const opt = typeof o === 'string' ? { value: o, label: o } : o;
+          return <option key={opt.value} value={opt.value}>{opt.label}</option>;
+        })}
       </select>
       <div style={{
         position: 'absolute', right: '12px', top: '50%',
@@ -55,6 +61,25 @@ function SelectField({ value, onChange, options }: {
           <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
         </svg>
       </div>
+    </div>
+  );
+}
+
+/* Form layout helpers live at module scope. Defining them inside UploadPage
+   made React remount the inputs on every keystroke, which dropped focus. */
+function Row({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'row', gap: '16px', alignSelf: 'stretch' }}>
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
+      <label htmlFor={htmlFor} style={LABEL}>{label} <span style={{ color: '#EF4444' }}>*</span></label>
+      {children}
     </div>
   );
 }
@@ -71,7 +96,7 @@ export default function UploadPage() {
   const [lastSynced, setLastSynced]       = useState('');
   const [error, setError]                 = useState('');
   const [form, setForm] = useState({
-    name: '', sector: 'Wash', source: 'UNICEF',
+    name: '', sector: SECTORS[0].value, source: 'UNICEF',
     setting: 'household', docType: 'Reference', year: '2026',
   });
 
@@ -89,6 +114,16 @@ export default function UploadPage() {
   }, []);
 
   const pickFile = (f: File) => {
+    const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
+      setError(`Unsupported file type. Please upload a ${ALLOWED_EXTENSIONS.join(' or ')} file.`);
+      return;
+    }
+    if (f.size > MAX_FILE_SIZE_BYTES) {
+      setError('File is too large. The limit is 50 MB.');
+      return;
+    }
+    setError('');
     const kb = f.size / 1024;
     setFile({ name: f.name, size: kb > 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`, rawFile: f });
     if (!form.name) setForm(p => ({ ...p, name: f.name.replace(/\.[^.]+$/, '') }));
@@ -107,44 +142,47 @@ export default function UploadPage() {
   const availTopics = ALL_TOPICS.filter(t => !topics.includes(t) && t.includes(topicInput.toLowerCase()));
 
   const handleSync = async () => {
-    if (!file)      { setError('Please select a file first'); return; }
-    if (!form.name) { setError('Document name is required');  return; }
+    // Validate everything before any network call so nothing is left orphaned in S3.
+    if (!file)               { setError('Please select a file first'); return; }
+    if (!form.name.trim())   { setError('Document name is required'); return; }
+    if (topics.length === 0) { setError('Select at least one topic'); return; }
     setUploading(true); setError('');
+    // Track the step so a failure says which part broke.
+    let step = 'Preparing upload';
     try {
-      const { uploadUrl, s3Key } = await apiRequest<{ uploadUrl: string; s3Key: string }>(
+      step = 'Getting upload URL';
+      // The server picks the content type from the file extension and returns a presigned POST.
+      const { uploadUrl, fields, s3Key } = await apiRequest<{
+        uploadUrl: string; fields: Record<string, string>; s3Key: string;
+      }>(
         ENDPOINTS.uploadUrl,
-        { method: 'POST', body: { filename: file.name, contentType: file.rawFile.type || 'application/octet-stream' } },
+        { method: 'POST', body: { filename: file.name } },
       );
-      const up = await fetch(uploadUrl, { method: 'PUT', body: file.rawFile, headers: { 'Content-Type': file.rawFile.type || 'application/octet-stream' } });
-      if (!up.ok) throw new Error('File upload to S3 failed');
+      step = 'Uploading file';
+      const formData = new FormData();
+      Object.entries(fields).forEach(([k, v]) => formData.append(k, v));
+      formData.append('file', file.rawFile); // S3 requires the file field to come last
+      const up = await fetch(uploadUrl, { method: 'POST', body: formData });
+      if (!up.ok) throw new Error(`File upload to S3 failed (${up.status})`);
+      step = 'Saving document details';
+      // documentId is generated by the server, so it is not sent.
       await apiRequest(ENDPOINTS.documents, {
         method: 'POST',
         body: {
-          documentId: file.name, filename: file.name,
-          sector: form.sector.toLowerCase(), setting: form.setting,
-          programme: form.name, docType: form.docType.toLowerCase(),
+          filename: file.name,
+          sector: form.sector, setting: form.setting,
+          programme: form.name.trim(), docType: form.docType.toLowerCase(),
           topics: topics.join(','), year: form.year,
           source: form.source, s3Key, fileSize: file.rawFile.size,
         },
       });
+      step = 'Starting sync';
       await apiRequest(ENDPOINTS.sync, { method: 'POST' });
       router.push('/documents');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed'); }
-    finally { setUploading(false); }
+    } catch (err) {
+      setError(`${step} failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    } finally { setUploading(false); }
   };
-
-  /* Helper: two-column form row — 16px gap between rows via card gap */
-  const Row = ({ children }: { children: React.ReactNode }) => (
-    <div style={{ display: 'flex', flexDirection: 'row', gap: '16px', alignSelf: 'stretch' }}>
-      {children}
-    </div>
-  );
-  const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
-      <label style={LABEL}>{label} <span style={{ color: '#EF4444' }}>*</span></label>
-      {children}
-    </div>
-  );
 
   return (
     /* main-content: natural height, scrolls inside <main> if needed */
@@ -186,8 +224,9 @@ export default function UploadPage() {
 
         {/* Row 1: Document Name + Sector */}
         <Row>
-          <Field label="Document Name">
+          <Field label="Document Name" htmlFor="doc-name">
             <input
+              id="doc-name"
               type="text"
               value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
@@ -195,28 +234,28 @@ export default function UploadPage() {
               style={{ ...INPUT, background: 'var(--c-bg-alt)', color: 'var(--c-text-3)' }}
             />
           </Field>
-          <Field label="Sector">
-            <SelectField value={form.sector} onChange={v => setForm(f => ({ ...f, sector: v }))} options={SECTORS} />
+          <Field label="Sector" htmlFor="doc-sector">
+            <SelectField id="doc-sector" value={form.sector} onChange={v => setForm(f => ({ ...f, sector: v }))} options={SECTORS} />
           </Field>
         </Row>
 
         {/* Row 2: Source / Organization + Setting */}
         <Row>
-          <Field label="Source / Organization">
-            <SelectField value={form.source} onChange={v => setForm(f => ({ ...f, source: v }))} options={SOURCES} />
+          <Field label="Source / Organization" htmlFor="doc-source">
+            <SelectField id="doc-source" value={form.source} onChange={v => setForm(f => ({ ...f, source: v }))} options={SOURCES} />
           </Field>
-          <Field label="Setting">
-            <SelectField value={form.setting} onChange={v => setForm(f => ({ ...f, setting: v }))} options={SETTINGS} />
+          <Field label="Setting" htmlFor="doc-setting">
+            <SelectField id="doc-setting" value={form.setting} onChange={v => setForm(f => ({ ...f, setting: v }))} options={SETTINGS} />
           </Field>
         </Row>
 
         {/* Row 3: Document Type + Publication Year */}
         <Row>
-          <Field label="Document Type">
-            <SelectField value={form.docType} onChange={v => setForm(f => ({ ...f, docType: v }))} options={DOC_TYPES} />
+          <Field label="Document Type" htmlFor="doc-type">
+            <SelectField id="doc-type" value={form.docType} onChange={v => setForm(f => ({ ...f, docType: v }))} options={DOC_TYPES} />
           </Field>
-          <Field label="Publication Year">
-            <SelectField value={form.year} onChange={v => setForm(f => ({ ...f, year: v }))} options={YEARS} />
+          <Field label="Publication Year" htmlFor="doc-year">
+            <SelectField id="doc-year" value={form.year} onChange={v => setForm(f => ({ ...f, year: v }))} options={YEARS} />
           </Field>
         </Row>
 
@@ -335,7 +374,7 @@ export default function UploadPage() {
               cursor: 'pointer',
             }}
           >
-            <input ref={fileInputRef} type="file" accept=".pdf,.docx,.xlsx,.pptx,.md" style={{ display: 'none' }} onChange={handleChange} />
+            <input ref={fileInputRef} type="file" accept={ALLOWED_EXTENSIONS.join(',')} style={{ display: 'none' }} onChange={handleChange} />
 
             {/* icon circle: 56×56, bg #EFF6FF, radius 28px */}
             <div style={{
@@ -372,7 +411,7 @@ export default function UploadPage() {
             </button>
 
             <p style={{ fontFamily: 'Inter', fontWeight: 400, fontSize: '0.8125rem', lineHeight: '16px', color: 'var(--c-text-3)', margin: 0, textAlign: 'center' }}>
-              Supported formats: PDF, DOCX, XLSX, PPTX
+              Supported formats: MD, TXT
             </p>
           </div>
 

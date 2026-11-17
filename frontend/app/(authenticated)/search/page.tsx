@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { apiRequest } from '../../lib/apiClient';
 import { ENDPOINTS } from '../../config/api';
+import { SECTORS, SectorOption } from '../../config/sectors';
 
 /* ── Types ────────────────────────────────────────────────────────────── */
 interface ResultItem {
@@ -22,7 +23,8 @@ interface ResultItem {
 
 /* ── Constants ─────────────────────────────────────────────────────────── */
 const SETTINGS = ['household', 'school', 'health-facility', 'emergency', 'provider'];
-const SECTORS  = ['wash', 'nutrition', 'shelter', 'health', 'education', 'food-security'];
+// Matches the backend cap on /retrieve maxResults.
+const MAX_RESULTS_LIMIT = 30;
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
 function scorePct(score: number): number {
@@ -54,21 +56,22 @@ const SELECT_STYLE: React.CSSProperties = {
   appearance: 'none' as const, WebkitAppearance: 'none' as const,
 };
 
-function SelectField({ label, required, value, onChange, options, placeholder }: {
-  label: string; required?: boolean; value: string;
-  onChange: (v: string) => void; options: string[]; placeholder: string;
+function SelectField({ id, label, required, value, onChange, options, placeholder }: {
+  id: string; label: string; required?: boolean; value: string;
+  onChange: (v: string) => void; options: (string | SectorOption)[]; placeholder: string;
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <label style={{ fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
+      <label htmlFor={id} style={{ fontFamily: 'Inter, sans-serif', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
         {label} {required && <span style={{ color: '#EF4444' }}>*</span>}
       </label>
       <div style={{ position: 'relative' }}>
-        <select value={value} onChange={e => onChange(e.target.value)} style={SELECT_STYLE}>
+        <select id={id} value={value} onChange={e => onChange(e.target.value)} style={SELECT_STYLE}>
           <option value="">{placeholder}</option>
-          {options.map(o => (
-            <option key={o} value={o} style={{ textTransform: 'capitalize' }}>{o}</option>
-          ))}
+          {options.map(o => {
+            const opt = typeof o === 'string' ? { value: o, label: o } : o;
+            return <option key={opt.value} value={opt.value} style={{ textTransform: 'capitalize' }}>{opt.label}</option>;
+          })}
         </select>
         <div style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
           <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="var(--c-text-3)" strokeWidth={2}>
@@ -243,10 +246,11 @@ export default function SearchPage() {
       }}>
         {/* Query textarea */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
+          <label htmlFor="search-query" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
             Query <span style={{ color: '#EF4444' }}>*</span>
           </label>
           <textarea
+            id="search-query"
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSearch(); }}
@@ -273,7 +277,7 @@ export default function SearchPage() {
           {/* Setting — required */}
           <div style={{ flex: 1 }}>
             <SelectField
-              label="Setting" required
+              id="search-setting" label="Setting" required
               value={setting}
               onChange={setSetting}
               options={SETTINGS}
@@ -284,7 +288,7 @@ export default function SearchPage() {
           {/* Sector — required */}
           <div style={{ flex: 1 }}>
             <SelectField
-              label="Sector" required
+              id="search-sector" label="Sector" required
               value={sector}
               onChange={setSector}
               options={SECTORS}
@@ -294,14 +298,15 @@ export default function SearchPage() {
 
           {/* Max results */}
           <div style={{ width: '120px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
+            <label htmlFor="search-max" style={{ fontFamily: 'Inter', fontWeight: 500, fontSize: '0.875rem', color: 'var(--c-text-heading)' }}>
               Max results
             </label>
             <input
+              id="search-max"
               type="number"
-              min={1} max={20}
+              min={1} max={MAX_RESULTS_LIMIT}
               value={maxResults}
-              onChange={e => setMaxResults(Math.min(20, Math.max(1, Number(e.target.value))))}
+              onChange={e => setMaxResults(Math.min(MAX_RESULTS_LIMIT, Math.max(1, Number(e.target.value) || 1)))}
               style={{
                 boxSizing: 'border-box', width: '100%', height: '41px',
                 padding: '0 12px', border: '1px solid var(--c-border-1)',
