@@ -116,3 +116,10 @@ docs/data/
 
 # Client-facing evaluation comparison — contains test case details, keep local only
 docs/evaluation/query-comparison.html
+
+# Evaluation scripts and local docs — keep local only
+backend/src/eval-v11.ts
+docs/deployment-prerequisites.md
+
+# Code review working files — keep local only
+code-review-fix/
