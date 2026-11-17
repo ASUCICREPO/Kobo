@@ -8,12 +8,14 @@ import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+import * as sns from 'aws-cdk-lib/aws-sns';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
-import { Aspects } from 'aws-cdk-lib';
+import { Aspects, Tags } from 'aws-cdk-lib';
 import { AwsSolutionsChecks, NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
-import * as os from 'os';
 import * as path from 'path';
 
 export class KoboAdminStack extends cdk.Stack {
@@ -22,14 +24,22 @@ export class KoboAdminStack extends cdk.Stack {
 
     Aspects.of(this).add(new AwsSolutionsChecks({ verbose: true }));
 
-    // ── Architecture detection ──────────────────────────────────────────
-    const lambdaArch = os.arch() === 'arm64'
-      ? lambda.Architecture.ARM_64
-      : lambda.Architecture.X86_64;
+    // ── CORS origin (pass via: cdk deploy -c frontendUrl=https://main.XXX.amplifyapp.com)
+    const frontendUrl = (this.node.tryGetContext('frontendUrl') as string | undefined)
+      ?? 'http://localhost:3000';
+    const allowedOrigins = [frontendUrl, 'http://localhost:3000'].filter(
+      (v, i, a) => a.indexOf(v) === i,   // deduplicate when frontendUrl IS localhost
+    );
+
+    // ── Architecture — pinned to ARM_64 for consistent performance/cost ───
+    const lambdaArch = lambda.Architecture.ARM_64;
+
+    // ── Project tags ────────────────────────────────────────────────────
+    Tags.of(this).add('Project', 'KoboRAGAdmin');
+    Tags.of(this).add('ManagedBy', 'CDK');
 
     // ── Cognito User Pool ───────────────────────────────────────────────
-    const userPool = new cognito.UserPool(this, 'KoboAdminUserPool', {
-      userPoolName: 'kobo-admin-users',
+    const userPool = new cognito.UserPool(this, 'KoboAdminUserPool', {      userPoolName: 'kobo-admin-users',
       selfSignUpEnabled: false,
       signInAliases: { email: true },
       passwordPolicy: {
@@ -41,12 +51,11 @@ export class KoboAdminStack extends cdk.Stack {
       },
       mfa: cognito.Mfa.OFF,
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
       email: cognito.UserPoolEmail.withCognito(),
     });
 
-    const userPoolClient = new cognito.UserPoolClient(this, 'KoboAdminUserPoolClient', {
-      userPool,
+    const userPoolClient = new cognito.UserPoolClient(this, 'KoboAdminUserPoolClient', {      userPool,
       userPoolClientName: 'kobo-admin-web-client',
       authFlows: {
         userPassword: true,
@@ -58,18 +67,26 @@ export class KoboAdminStack extends cdk.Stack {
       preventUserExistenceErrors: true,
     });
 
+    // ── Cognito admin group ─────────────────────────────────────────────
+    new cognito.CfnUserPoolGroup(this, 'KoboAdminGroup', {
+      userPoolId: userPool.userPoolId,
+      groupName: 'kobo-admin',
+      description: 'Kobo RAG platform admins',
+    });
+
     // ── S3 — Document storage ───────────────────────────────────────────
     // TODO: Restrict CORS origins to the Amplify URL once deployed.
     // When ready: cdk deploy -c frontendUrl=https://main.XXXX.amplifyapp.com
     const documentsBucket = new s3.Bucket(this, 'KoboAdminDocumentsBucket', {
       bucketName: `kobo-admin-documents-${this.account}-${this.region}`,
       enforceSSL: true,
+      versioned: true,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
       cors: [
         {
           allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
-          allowedOrigins: ['*'],
+          allowedOrigins,
           allowedHeaders: ['*'],
           maxAge: 3000,
         },
@@ -123,7 +140,7 @@ export class KoboAdminStack extends cdk.Stack {
 
     const syncQueue = new sqs.Queue(this, 'KoboSyncQueue', {
       queueName: 'kobo-sync-queue',
-      visibilityTimeout: cdk.Duration.minutes(15),
+      visibilityTimeout: cdk.Duration.minutes(90),  // 6× ingest Lambda timeout (15 min)
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       deadLetterQueue: {
@@ -235,7 +252,10 @@ export class KoboAdminStack extends cdk.Stack {
         code: lambda.Code.fromAsset(path.join(__dirname, '..', 'lambda', folder)),
         timeout,
         architecture: lambdaArch,
-        environment,
+        environment: {
+          FRONTEND_URL: frontendUrl,   // used by create_response CORS header
+          ...environment,
+        },
       });
 
     // ── Lambda: list-documents ──────────────────────────────────────────
@@ -250,7 +270,7 @@ export class KoboAdminStack extends cdk.Stack {
       'GetUploadUrlLambda', 'get-upload-url', cdk.Duration.seconds(10),
       { BUCKET_NAME: documentsBucket.bucketName },
     );
-    documentsBucket.grantPut(getUploadUrlLambda);
+    documentsBucket.grantPut(getUploadUrlLambda, 'documents/*');
 
     // ── Lambda: save-document-metadata ─────────────────────────────────
     const saveDocumentMetadataLambda = pythonLambda(
@@ -261,7 +281,7 @@ export class KoboAdminStack extends cdk.Stack {
 
     // ── Lambda: delete-document ─────────────────────────────────────────
     const deleteDocumentLambda = pythonLambda(
-      'DeleteDocumentLambda', 'delete-document', cdk.Duration.seconds(30),
+      'DeleteDocumentLambda', 'delete-document', cdk.Duration.seconds(28),
       {
         TABLE_NAME:         documentsTable.tableName,
         BUCKET_NAME:        documentsBucket.bucketName,
@@ -269,7 +289,7 @@ export class KoboAdminStack extends cdk.Stack {
         INDEX_NAME:         vectorIndexName,
       },
     );
-    documentsBucket.grantDelete(deleteDocumentLambda);
+    documentsBucket.grantDelete(deleteDocumentLambda, 'documents/*');
     documentsTable.grantReadWriteData(deleteDocumentLambda);  // needs GetItem to fetch s3Key before deleting
     deleteDocumentLambda.addToRolePolicy(s3VectorsWritePolicy);
 
@@ -315,6 +335,9 @@ export class KoboAdminStack extends cdk.Stack {
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
       architecture: lambdaArch,
+      // reservedConcurrentExecutions removed — account concurrency headroom too low.
+      // Double-processing is prevented by the conditional claim in lambda-ingest.ts
+      // (syncStatus IN (PENDING, FAILED) condition before marking SYNCING).
       bundling: {
         minify: false,
         sourceMap: false,
@@ -332,19 +355,22 @@ export class KoboAdminStack extends cdk.Stack {
     });
     documentsTable.grantReadWriteData(ingestLambda);
     syncJobsTable.grantReadWriteData(ingestLambda);
-    documentsBucket.grantRead(ingestLambda);
+    documentsBucket.grantRead(ingestLambda, 'documents/*');
     ingestLambda.addToRolePolicy(s3VectorsWritePolicy);
     ingestLambda.addToRolePolicy(bedrockPolicy);
 
-    // Wire SQS → ingest Lambda
-    ingestLambda.addEventSource(new SqsEventSource(syncQueue, { batchSize: 1 }));
+    // Wire SQS → ingest Lambda (one message per document, independent failure handling)
+    ingestLambda.addEventSource(new SqsEventSource(syncQueue, {
+      batchSize: 1,
+      reportBatchItemFailures: true,
+    }));
 
     // ── Lambda: retrieve (TypeScript — bundled with esbuild) ──────────────
     const retrieveLambda = new lambdaNode.NodejsFunction(this, 'RetrieveLambda', {
       entry: path.join(__dirname, '..', 'src', 'lambda-retrieve.ts'),
       handler: 'handler',
       runtime: lambda.Runtime.NODEJS_22_X,
-      timeout: cdk.Duration.seconds(30),
+      timeout: cdk.Duration.seconds(28),
       memorySize: 256,
       architecture: lambdaArch,
       bundling: {
@@ -356,6 +382,7 @@ export class KoboAdminStack extends cdk.Stack {
       environment: {
         VECTOR_BUCKET_NAME: vectorBucketName,
         INDEX_NAME:         vectorIndexName,
+        FRONTEND_URL:       frontendUrl,
       },
     });
     retrieveLambda.addToRolePolicy(s3VectorsReadPolicy);  // read-only — cannot delete/write vectors
@@ -383,8 +410,9 @@ export class KoboAdminStack extends cdk.Stack {
     const api = new apigateway.RestApi(this, 'KoboAdminAPI', {
       restApiName: 'KoboAdminAPI',
       description: 'Kobo RAG Admin API',
+      cloudWatchRole: false,
       defaultCorsPreflightOptions: {
-        allowOrigins: apigateway.Cors.ALL_ORIGINS,
+        allowOrigins: allowedOrigins,
         allowMethods: apigateway.Cors.ALL_METHODS,
         allowHeaders: ['Content-Type', 'Authorization', 'X-Amz-Date', 'X-Api-Key'],
       },
@@ -395,6 +423,8 @@ export class KoboAdminStack extends cdk.Stack {
         loggingLevel: apigateway.MethodLoggingLevel.ERROR,
         dataTraceEnabled: false,
         metricsEnabled: true,
+        throttlingRateLimit: 100,
+        throttlingBurstLimit: 200,
       },
     });
     // Ensure account-level logging role is set before the stage is created
@@ -406,7 +436,7 @@ export class KoboAdminStack extends cdk.Stack {
     // response as a network error ("Failed to fetch") instead of a 401, so the
     // frontend never sees the status code and cannot redirect to login.
     const corsHeadersForErrors: Record<string, string> = {
-      'Access-Control-Allow-Origin':  "'*'",
+      'Access-Control-Allow-Origin':  `'${frontendUrl}'`,
       'Access-Control-Allow-Headers': "'Content-Type,Authorization,X-Amz-Date,X-Api-Key'",
     };
 
@@ -466,6 +496,63 @@ export class KoboAdminStack extends cdk.Stack {
     const settingsResource = api.root.addResource('settings');
     settingsResource.addMethod('GET', new apigateway.LambdaIntegration(getSettingsLambda),    authOpts);
     settingsResource.addMethod('PUT', new apigateway.LambdaIntegration(updateSettingsLambda), authOpts);
+
+    // ── Alarms (task 17) ─────────────────────────────────────────────────
+    const alarmTopic = new sns.Topic(this, 'KoboAlarmTopic', {
+      topicName: 'kobo-admin-alarms',
+    });
+
+    // Enforce SSL — deny any publish that arrives over HTTP (satisfies AwsSolutions-SNS3)
+    alarmTopic.addToResourcePolicy(new iam.PolicyStatement({
+      effect: iam.Effect.DENY,
+      principals: [new iam.AnyPrincipal()],
+      actions: ['sns:Publish'],
+      resources: [alarmTopic.topicArn],
+      conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+    }));
+
+    // 1. DLQ depth — fires when any sync message ends up in the dead-letter queue
+    new cloudwatch.Alarm(this, 'DlqDepthAlarm', {
+      alarmName: 'kobo-sync-dlq-messages',
+      metric: syncDLQ.metricApproximateNumberOfMessagesVisible({
+        period: cdk.Duration.minutes(5),
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: 'One or more sync messages reached the dead-letter queue',
+    }).addAlarmAction(new cloudwatchActions.SnsAction(alarmTopic));
+
+    // 2. Ingest Lambda errors
+    new cloudwatch.Alarm(this, 'IngestErrorAlarm', {
+      alarmName: 'kobo-ingest-lambda-errors',
+      metric: ingestLambda.metricErrors({
+        period: cdk.Duration.minutes(5),
+        statistic: 'Sum',
+      }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: 'Ingestion Lambda threw an unhandled error',
+    }).addAlarmAction(new cloudwatchActions.SnsAction(alarmTopic));
+
+    // 3. API 5XX errors
+    new cloudwatch.Alarm(this, 'Api5xxAlarm', {
+      alarmName: 'kobo-api-5xx-errors',
+      metric: api.metricServerError({
+        period: cdk.Duration.minutes(5),
+        statistic: 'Sum',
+      }),
+      threshold: 5,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: 'API Gateway returned five or more 5XX errors in 5 minutes',
+    }).addAlarmAction(new cloudwatchActions.SnsAction(alarmTopic));
+
+    new cdk.CfnOutput(this, 'AlarmTopicArn', {
+      value: alarmTopic.topicArn,
+      description: 'SNS topic for CloudWatch alarms (subscribe an email to receive alerts)',
+    });
 
     // ── CfnOutputs ──────────────────────────────────────────────────────
     new cdk.CfnOutput(this, 'ApiUrl', {
@@ -528,12 +615,12 @@ export class KoboAdminStack extends cdk.Stack {
         reason: 'ADR: WAF deferred | Rationale: Internal admin UI with Cognito auth — not exposed to public internet traffic | Alternative: WAFv2 web ACL (deferred to Phase 3, adds ~$5/month base cost)',
       },
       {
-        id: 'AwsSolutions-SQS3',
-        reason: 'ADR: SQS SSE-SQS managed | Rationale: Queue contains only job IDs, no PII or sensitive document content | Alternative: KMS key (deferred — added cost without security benefit for job IDs)',
-      },
-      {
         id: 'AwsSolutions-L1',
         reason: 'ADR: Node.js 22.x for ingestion/retrieval | Rationale: Ingestion and retrieval engines are existing TypeScript code, require Node.js runtime | Alternative: Python (rejected — would require full rewrite of tested retrieval pipeline)',
+      },
+      {
+        id: 'AwsSolutions-SQS3',
+        reason: 'ADR: SQS SSE-SQS managed | Rationale: Queue contains only job IDs, no PII or sensitive document content | Alternative: KMS key (deferred — added cost without security benefit for job IDs)',
       },
     ]);
   }

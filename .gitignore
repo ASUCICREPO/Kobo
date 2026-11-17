@@ -80,8 +80,6 @@ node_modules/
 
 # Evaluation_Output contains text from Kobo documents — keep the whole output folder local
 output/
-# Local-only unit and live tests (not handed off with the repo)
-backend/test/
 # Local AI-assistant tooling and configuration (not part of the handoff)
 .claude/
 .mcp.json
@@ -117,3 +115,10 @@ docs/data/
 
 # Client-facing evaluation comparison — contains test case details, keep local only
 docs/evaluation/query-comparison.html
+
+# Evaluation scripts and local docs — keep local only
+backend/src/eval-v11.ts
+docs/deployment-prerequisites.md
+
+# Code review working files — keep local only
+code-review-fix/

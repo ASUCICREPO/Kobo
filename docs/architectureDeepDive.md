@@ -61,9 +61,11 @@ The Search page in the admin app calls this same route.
 The delete Lambda works in this order, so that a failure leaves the record visible and the delete can be retried:
 
 1. Read the document record.
-2. Find and delete the document's vectors in S3 Vectors.
+2. Find and delete the document's vectors in S3 Vectors (paginated, using the filename-derived `fileId:` prefix to target only this document's vectors).
 3. Delete the file from the S3 documents bucket.
 4. Delete the document record.
+
+If vector deletion fails, the Lambda returns a 500 and the document record is preserved, so the admin can retry. The S3 file and DynamoDB record are only removed after the vectors are confirmed deleted.
 
 ### Settings
 
@@ -149,7 +151,7 @@ The ingestion code is in `backend/src/ingestion/` and runs inside the ingestion 
 | Settings | `userId` (the Cognito user ID) | `theme`, `textSize`, `fullName`, `email`, `organization` |
 | Sync jobs | `jobId` | `status`, `createdAt`, `startedAt`, `completedAt`, `filesTotal`, `filesProcessed`, and a `ttl` that removes the record after 7 days |
 
-A document's `syncStatus` is `PENDING`, `SYNCING`, `SYNCED` or `FAILED`. A sync job's `status` is `PENDING`, `RUNNING` or `COMPLETED`. The documents table has a secondary index on `sector` and `uploadedAt`, and point-in-time recovery is on.
+A document's `syncStatus` is `PENDING`, `SYNCING`, `SYNCED`, `FAILED`, or `COMPLETED_WITH_ERRORS`. A sync job's `status` is `PENDING`, `RUNNING`, `COMPLETED`, or `COMPLETED_WITH_ERRORS`. The documents table has a secondary index on `sector` and `uploadedAt`, and point-in-time recovery is on.
 
 ### S3 documents bucket
 
@@ -170,13 +172,12 @@ The two non-filterable keys are declared when the index is created and cannot be
 
 ## Infrastructure as Code
 
-The CDK app (`backend/bin/backend.ts`) defines two stacks: `KoboAdminStack`, which is the system, and an empty skeleton `BackendStack` from the project template.
+The CDK app (`backend/bin/backend.ts`) defines one stack: `KoboAdminStack`.
 
 ```text
 backend/
   bin/backend.ts               CDK app entry point
   lib/kobo-admin-stack.ts      The admin system
-  lib/backend-stack.ts         Empty skeleton stack
   lambda/<name>/index.py       Python handlers
   src/                         TypeScript retrieval and ingestion code
 ```
@@ -185,8 +186,9 @@ Notes on how the stack is built:
 
 - **One stack, one file.** `kobo-admin-stack.ts` creates the user pool, tables, queues, buckets, Lambdas, API and outputs. The Lambdas get their resource names from environment variables the stack sets.
 - **Bundling.** The two Node.js Lambdas are bundled with esbuild. The Python Lambdas are packaged from their folders.
-- **Vector bucket and index.** A CDK custom resource creates them at deployment. The stack does not delete them when it is destroyed.
-- **Lambda architecture.** The stack picks arm64 or x86_64 to match the machine that runs the deployment.
+- **Vector bucket and index.** A CDK custom resource creates them at deployment. The stack does not delete them when it is destroyed. The ingest Lambda does not recreate the index — CDK is the single source of truth for index creation.
+- **Lambda architecture.** All Lambdas run on `arm64` for consistent performance and cost.
+- **Admin group.** A Cognito group named `kobo-admin` is created by the stack. Every human admin must be added to this group. The `/retrieve` route is open to any user in the pool (for Kobo's integration).
 - **Security checks.** The stack runs the cdk-nag AWS Solutions checks on every synthesis.
 - **Deployment automation.** The repository has no deployment pipeline. The backend is deployed by running `cdk deploy`, and the web app is built by Amplify when `main` changes.
 
@@ -197,9 +199,9 @@ Notes on how the stack is built:
 ### Implemented controls
 
 - **Sign-in.** Self-sign-up is off. Users sign in with an email address and a password of at least 8 characters with upper-case, lower-case, a digit and a symbol. Cognito returns the same response whether or not an email is registered, so the user list cannot be probed.
-- **API.** Every route requires a valid Cognito token. The Lambdas read the caller's identity from the token's claims: the email for the uploader, and the user ID for settings. There are no roles or groups. Any user in the pool can call every route.
+- **API.** Every route requires a valid Cognito token. The Lambdas read the caller's identity from the token's claims: the email for the uploader, and the user ID for settings. Admin routes check that the caller belongs to the `kobo-admin` Cognito group. The `/retrieve` route is open to any user in the pool, so Kobo's form builder or AI agent can call it without joining the admin group.
 - **Callers of `/retrieve`.** A caller signs in as a Cognito user. The stack has no API key and no machine-to-machine client.
-- **Uploads.** The presigned URL expires after five minutes. The upload Lambda strips path components from the file name, limits its length, and accepts only a fixed list of extensions. A random UUID in the object key stops two uploads from overwriting each other in S3.
+- **Uploads.** The presigned POST expires after five minutes. The upload Lambda strips path components from the file name, limits its length, and accepts only `.md` and `.txt` files. A random UUID in the object key stops two uploads from overwriting each other in S3. The presigned POST enforces a maximum file size of 50 MB server-side.
 - **Storage.** DynamoDB tables use AWS-managed encryption. SQS queues use managed server-side encryption. The queues and the documents bucket require TLS. The documents bucket blocks public access, and S3 encrypts new objects by default.
 - **Least privilege.** Each function has its own IAM role. The retrieve Lambda can only read from the vector store. Only the ingestion and delete functions can write or delete vectors. Permission to invoke Bedrock is limited to the one embedding model. The vector store permissions use a wildcard on the bucket's index ARNs, which the stack records as an accepted exception.
 - **Privacy.** The retrieval code never logs the query text.
@@ -225,7 +227,7 @@ The stack documents each cdk-nag finding it accepts. The deferred items, with th
 
 - **Compute.** Lambda scales with demand. DynamoDB uses on-demand capacity, and SQS buffers sync jobs.
 - **Retrieval.** One request makes one embedding call and one vector search for the system tier, plus one search per requested setting for the sector tier. The retrieve Lambda has a 30-second limit.
-- **Ingestion.** A sync handles all pending documents in a single Lambda run of up to 15 minutes. It embeds one chunk at a time and writes vectors in batches of 500. A large sync may not finish in one run.
+- **Ingestion.** trigger-sync sends one SQS message per PENDING or FAILED document. The ingest Lambda processes one document per invocation (reserved concurrency = 1). `reportBatchItemFailures` is on, so a failed document is retried independently without blocking others. A sync that starts with 10 pending documents sends 10 messages; each one is retried up to three times before moving to the dead-letter queue. A stale-SYNCING sweep in trigger-sync resets documents stuck in SYNCING for more than 30 minutes to FAILED so they are retried on the next sync.
 - **Table scans.** Listing documents, finding pending documents and finding the last completed sync all scan their tables. This is fine for a modest number of documents. The documents table has a secondary index on `sector` and `uploadedAt` that the list does not use.
 - **Vector store limits.** S3 Vectors limits the size of the metadata on each vector and the number of vectors per request. The chunk size and batch size in the code are chosen to stay within them.
 
@@ -233,10 +235,10 @@ The stack documents each cdk-nag finding it accepts. The deferred items, with th
 
 ## Operational Observability
 
-- API Gateway writes JSON access logs to a CloudWatch log group, with one month of retention. Execution logging is at the error level, and API metrics are on.
+- API Gateway writes JSON access logs to a CloudWatch log group, with one month of retention. Execution logging is at the error level, and API metrics are on. API throttling is set to 100 requests per second (burst 200).
 - Each Lambda writes to its own CloudWatch log group.
 - The sync dead-letter queue keeps messages for 14 days.
-- The stack defines no CloudWatch alarms or dashboards.
+- Three CloudWatch alarms notify an SNS topic (`kobo-admin-alarms`): DLQ depth (any message in the DLQ), ingest Lambda errors, and API 5XX errors. Subscribe an email address to the SNS topic after deployment to receive notifications.
 
 ---
 
@@ -311,6 +313,30 @@ These decisions are recorded in the stack, the project requirements or the desig
 **Decision:** A request with more than one setting runs one sector search per setting and merges the results.
 
 **Rationale:** Broad questions can span several settings. Each search also includes documents tagged `any`.
+
+---
+
+### System-tier seed is managed outside the admin app
+
+**Decision:** The system-tier document (`questionnaire-methodology-reference.md`, `folder: system`) is ingested using the command-line script `backend/src/ingest.ts` with the Phase 1 manifest, not through the admin web app.
+
+**Rationale:** The admin upload flow always stores documents in the sector folder. There is no UI field to choose the system folder, by design — system guidance is set by the deployment team, not by end-user uploads.
+
+**How to seed:** `KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<profile> npx ts-node src/ingest.ts` using the manifest at `backend/manifest.csv`.
+
+**Tradeoff:** A fresh deployment requires a manual seed step to populate the system tier before retrieval returns guidance passages.
+
+---
+
+### Custom RAG pipeline vs Bedrock Knowledge Base
+
+**Decision:** The retrieval pipeline is custom TypeScript code using S3 Vectors directly, rather than Amazon Bedrock Knowledge Base.
+
+**Rationale:** The two-tier search (system floor + sector), per-setting multi-pass retrieval, the minimum relevance threshold, and the deterministic ordering are all bespoke requirements that Bedrock KB does not expose as configurable knobs. Building the pipeline directly against S3 Vectors gave full control over chunking, scoring, merging and the system-floor guarantee without wrapping a managed abstraction.
+
+**Tradeoff:** More code to own. Prompt-injection protection, guardrails, and any generative response layer are the responsibility of the consumer (Kobo's AI Agent) — this system only retrieves and returns passages, it does not generate answers.
+
+**Future:** If the retrieval logic stabilises and Bedrock KB gains the required features, migrating to Bedrock KB would reduce operational surface area. Any migration requires a fresh ingestion into a Bedrock-managed store.
 
 ---
 

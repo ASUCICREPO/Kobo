@@ -1,13 +1,12 @@
 import json
-import boto3
 import os
+import boto3
 from decimal import Decimal
 
 dynamodb = boto3.resource('dynamodb')
 
 
 class DecimalEncoder(json.JSONEncoder):
-    """Converts DynamoDB Decimal values to int or float for JSON serialisation."""
     def default(self, obj):
         if isinstance(obj, Decimal):
             return int(obj) if obj % 1 == 0 else float(obj)
@@ -19,7 +18,7 @@ def create_response(status_code: int, body: dict) -> dict:
         'statusCode': status_code,
         'headers': {
             'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': os.environ.get('FRONTEND_URL', 'http://localhost:3000'),
             'Access-Control-Allow-Headers': 'Content-Type,Authorization',
             'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
         },
@@ -27,23 +26,43 @@ def create_response(status_code: int, body: dict) -> dict:
     }
 
 
+def is_admin(event) -> bool:
+    claims = (event.get('requestContext', {})
+                  .get('authorizer', {})
+                  .get('claims', {}))
+    groups_raw = claims.get('cognito:groups', '')
+    if isinstance(groups_raw, list):
+        return 'kobo-admin' in groups_raw
+    return 'kobo-admin' in [g.strip() for g in groups_raw.split(',') if g.strip()]
+
+
 def lambda_handler(event, context):
+    if not is_admin(event):
+        return create_response(403, {'error': 'Forbidden'})
+
     try:
         table_name = os.environ.get('TABLE_NAME')
         if not table_name:
-            raise ValueError('TABLE_NAME environment variable not set')
+            return create_response(500, {'error': 'Internal server error'})
 
         table = dynamodb.Table(table_name)
-        response = table.scan()
-        items = response.get('Items', [])
 
-        # Sort by uploadedAt descending (newest first)
+        items = []
+        last_key = None
+        while True:
+            kwargs = {}
+            if last_key:
+                kwargs['ExclusiveStartKey'] = last_key
+            response = table.scan(**kwargs)
+            items.extend(response.get('Items', []))
+            last_key = response.get('LastEvaluatedKey')
+            if not last_key:
+                break
+
         items.sort(key=lambda x: x.get('uploadedAt', ''), reverse=True)
 
         return create_response(200, {'documents': items, 'count': len(items)})
 
-    except ValueError as e:
-        return create_response(400, {'error': str(e)})
     except Exception as e:
         print(f'Error listing documents: {str(e)}')
         return create_response(500, {'error': 'Internal server error'})
