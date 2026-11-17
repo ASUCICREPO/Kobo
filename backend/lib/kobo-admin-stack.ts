@@ -335,7 +335,9 @@ export class KoboAdminStack extends cdk.Stack {
       timeout: cdk.Duration.minutes(15),
       memorySize: 512,
       architecture: lambdaArch,
-      reservedConcurrentExecutions: 1,  // task 12 — one invocation at a time
+      // reservedConcurrentExecutions removed — account concurrency headroom too low.
+      // Double-processing is prevented by the conditional claim in lambda-ingest.ts
+      // (syncStatus IN (PENDING, FAILED) condition before marking SYNCING).
       bundling: {
         minify: false,
         sourceMap: false,
