@@ -500,6 +500,15 @@ export class KoboAdminStack extends cdk.Stack {
       topicName: 'kobo-admin-alarms',
     });
 
+    // Enforce SSL — deny any publish that arrives over HTTP (satisfies AwsSolutions-SNS3)
+    alarmTopic.addToResourcePolicy(new iam.PolicyStatement({
+      effect: iam.Effect.DENY,
+      principals: [new iam.AnyPrincipal()],
+      actions: ['sns:Publish'],
+      resources: [alarmTopic.topicArn],
+      conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+    }));
+
     // 1. DLQ depth — fires when any sync message ends up in the dead-letter queue
     new cloudwatch.Alarm(this, 'DlqDepthAlarm', {
       alarmName: 'kobo-sync-dlq-messages',
