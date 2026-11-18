@@ -366,7 +366,11 @@ MANIFEST="${KOBO_RAG_MANIFEST:-$BACKEND/manifest.csv}"
 DATA_DIR="${KOBO_RAG_DATA_DIR:-$ROOT/data}"
 if [ ! -f "$MANIFEST" ] || [ ! -d "$DATA_DIR" ]; then
   warn "No manifest.csv or data/ folder found: skipping the system-tier seed."
-  warn "Without it, the always-on guidance (system floor) returns nothing."
+  warn "You can upload system-tier documents via the admin UI instead:"
+  warn "  1. Open the Upload page in the admin app"
+  warn "  2. Set Document Tier to 'System guidance'"
+  warn "  3. Upload the Questionnaire Methodology Reference (.md)"
+  warn "  Without any system-tier document, the always-on guidance floor returns nothing."
 else
   SEED="${SEED_SYSTEM_TIER:-}"
   if [ -z "$SEED" ]; then
