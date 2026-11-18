@@ -3,8 +3,13 @@ import os
 import re
 import uuid
 import boto3
+from botocore.config import Config
 
-s3 = boto3.client('s3')
+s3 = boto3.client(
+    's3',
+    region_name=os.environ.get('AWS_REGION', 'us-west-2'),
+    config=Config(signature_version='s3v4'),
+)
 
 ALLOWED_EXTENSIONS = {'.md', '.txt'}
 MAX_FILENAME_LENGTH = 255
