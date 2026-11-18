@@ -8,9 +8,12 @@ from botocore.exceptions import ClientError
 
 dynamodb = boto3.resource('dynamodb')
 
-# documentId is generated server-side — NOT in this list
+# documentId is generated server-side — NOT in this list.
+# `folder` is optional (defaults to 'sector').
 REQUIRED_FIELDS = ['filename', 'sector', 'setting', 'programme',
                    'docType', 'topics', 'year', 'source', 's3Key']
+
+VALID_FOLDERS = {'sector', 'system'}
 
 S3_KEY_PATTERN = re.compile(r'^documents/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-')
 
@@ -53,6 +56,12 @@ def lambda_handler(event, context):
         if missing:
             return create_response(400, {'error': f'Missing required fields: {missing}'})
 
+        # Optional folder field: 'sector' (default) or 'system'.
+        # 'system' documents appear in every retrieval result as the guaranteed floor.
+        folder = body.get('folder', 'sector')
+        if folder not in VALID_FOLDERS:
+            return create_response(400, {'error': f'Invalid folder. Must be one of: {sorted(VALID_FOLDERS)}'})
+
         # Validate s3Key format — must have been built by the server in get-upload-url
         s3_key = body['s3Key']
         if not S3_KEY_PATTERN.match(s3_key):
@@ -69,6 +78,7 @@ def lambda_handler(event, context):
         item = {
             'documentId':  document_id,
             'filename':    body['filename'],
+            'folder':      folder,
             'sector':      body['sector'],
             'setting':     body['setting'],
             'programme':   body['programme'],
