@@ -122,3 +122,6 @@ docs/deployment-prerequisites.md
 
 # Code review working files — keep local only
 code-review-fix/
+
+# Client-facing deployment guide — keep local only
+docs/client-deployment-guide.md
