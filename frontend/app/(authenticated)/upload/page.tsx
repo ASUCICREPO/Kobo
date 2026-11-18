@@ -24,9 +24,9 @@ const LABEL: React.CSSProperties = {
 };
 const INPUT: React.CSSProperties = {
   boxSizing: 'border-box', width: '100%', height: '41px',
-  padding: '12px', border: '1px solid var(--c-border-2)', borderRadius: '10px',
+  padding: '0 12px', border: '1px solid var(--c-border-2)', borderRadius: '10px',
   fontFamily: 'Inter, sans-serif', fontWeight: 400, fontSize: '0.875rem',
-  lineHeight: '17px', color: 'var(--c-text-1)', outline: 'none',
+  lineHeight: '41px', color: 'var(--c-text-1)', outline: 'none',
 };
 const SELECT_BASE: React.CSSProperties = {
   ...INPUT,
@@ -253,8 +253,8 @@ export default function UploadPage() {
             value={form.folder}
             onChange={handleFolderChange}
             options={[
-              { value: 'sector', label: 'Sector document — appears only for matching sector queries' },
-              { value: 'system', label: 'System guidance — appears in every retrieval result' },
+              { value: 'sector', label: 'Sector document (appears for matching sector queries only)' },
+              { value: 'system', label: 'System guidance (appears in every retrieval result)' },
             ]}
           />
           {isSystem && (
