@@ -183,7 +183,7 @@ else
   log "Creating Amplify app '$AMPLIFY_APP_NAME'..."
   if [ -z "${GITHUB_TOKEN:-}" ]; then
     [ -t 0 ] || fail "GITHUB_TOKEN is required to connect Amplify to the repository."
-    read -r -s -p "GitHub personal access token (repo access, hidden): " GITHUB_TOKEN; echo ""
+    read -r -s -p "GitHub personal access token (public_repo scope is enough for public repos; hidden): " GITHUB_TOKEN; echo ""
   fi
   [ -n "$GITHUB_TOKEN" ] || fail "A GitHub token is required to create the Amplify app."
   [ -f "$ROOT/amplify.yml" ] || fail "amplify.yml not found at the repository root."
