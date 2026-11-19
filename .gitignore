@@ -114,7 +114,7 @@ docs/client-docs/
 docs/data/
 
 # Client-facing evaluation comparison — contains test case details, keep local only
-docs/evaluation/query-comparison.html
+docs/evaluation/
 
 # Evaluation scripts and local docs — keep local only
 backend/src/eval-v11.ts
