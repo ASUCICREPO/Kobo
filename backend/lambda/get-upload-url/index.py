@@ -5,9 +5,13 @@ import uuid
 import boto3
 from botocore.config import Config
 
+_region = os.environ['AWS_REGION']
+# Explicitly use the regional S3 endpoint so presigned POST URLs never trigger
+# a 307 redirect. A redirect invalidates the signature and causes CORS failures.
 s3 = boto3.client(
     's3',
-    region_name=os.environ.get('AWS_REGION', 'us-west-2'),
+    region_name=_region,
+    endpoint_url=f'https://s3.{_region}.amazonaws.com',
     config=Config(signature_version='s3v4'),
 )
 
