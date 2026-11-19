@@ -2,7 +2,7 @@
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-The retrieval pipeline runs as local TypeScript scripts with AWS SSO credentials (see the sections below). The repository also contains an admin web app and the AWS infrastructure behind it; see "Repository Layout". See `docs/phase1-retrieval.md` for the retrieval design.
+The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See `docs/phase1-retrieval.md` for the retrieval design.
 
 ## Architecture
 
@@ -13,17 +13,20 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 ## Features
 
 - A retrieval API that returns the most relevant passages for a query as JSON, with source, heading and score
-- A two-tier knowledge base: always-on question-design guidance, plus sector knowledge that callers choose per request
+- A two-tier knowledge base: always-on question-design guidance (system tier), plus sector knowledge that callers choose per request
 - Filters by sector and by survey setting
 - Deterministic ordering, so the same query against an unchanged knowledge base returns the same results
-- An admin web app with sign-in, document upload, list, single and bulk delete, a search page and user settings
+- An admin web app with sign-in, document upload (sector or system tier), list, single and bulk delete, a search page and user settings
+- System-tier documents can be uploaded via the admin UI by selecting **Document Tier → System guidance** on the Upload page
 - Command-line scripts to ingest documents, run one query, and run a batch of queries into a review CSV
 - Configurable embedding model, chunk sizes, result limits and relevance threshold
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System folder:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. Only the command-line ingestion script (`ingest.ts`) can load it. Documents uploaded through the admin web app or `POST /documents` always go to the sector folder.
-- **Sector folder (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance.
+- **System tier:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. System-tier documents can be uploaded two ways:
+  - **Via the admin UI:** on the Upload page, set **Document Tier** to **System guidance**. Sector and setting are fixed to `general` / `any` automatically.
+  - **Via the command-line:** run `ingest.ts` with a `manifest.csv` row that has `folder=system`.
+- **Sector tier (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance. Upload these through the admin web app using the default **Sector document** tier, or via `POST /documents`.
 
 The source documents belong to Kobo and are **not in this repository**.
 
@@ -33,9 +36,9 @@ The source documents belong to Kobo and are **not in this repository**.
 
 | Field | Meaning |
 |---|---|
-| `query` | Required. The question or topic text. Must not be empty. |
-| `sector` | Required. One sector name, for example `wash`. |
-| `settings` | Required. A non-empty list of survey settings, for example `["household"]`, `["school"]` or `["health-facility"]`. Documents tagged `any` are always included. One entry runs one filtered search. Several entries run one search per setting and merge the results, which suits broad questions that span settings. The always-on system guidance is not filtered by setting. |
+| `query` | Required. The question or topic text. Must not be empty. Maximum 2,000 characters. |
+| `sector` | Required. One sector name, for example `wash`. Normalised to lowercase. |
+| `settings` | Required. A non-empty list of survey settings, for example `["household"]`, `["school"]` or `["health-facility"]`. Maximum 5 entries, all must be strings, normalised to lowercase. Documents tagged `any` are always included. One entry runs one filtered search. Several entries run one search per setting and merge the results, which suits broad questions that span settings. The always-on system guidance is not filtered by setting. |
 | `maxResults` | Optional. Default 10, hard cap 30. Both are configurable (see "Changing the default result count"). |
 
 The local `query` command and the review step call the retrieval function directly. It takes a list `enabledSectors` instead of `sector` (omitted means all sectors, an empty list means system guidance only), and `settings` is optional there.
@@ -173,20 +176,38 @@ Re-running overwrites records by ID. Set `KOBO_RAG_BUCKET` to your own bucket so
 ## Repository Layout
 
 ```text
+deploy.sh                        One-shot deployment script (Amplify + CDK + admin user)
+amplify.yml                      Amplify build spec for the Next.js frontend
 backend/
   bin/backend.ts               CDK app entry point
   lib/kobo-admin-stack.ts      The AWS stack: Cognito, API Gateway, DynamoDB, SQS, S3, S3 Vectors and the Lambdas
   lambda/<name>/index.py       Python Lambdas for the admin API, one folder per handler
   src/                         Retrieval and ingestion code, the command-line scripts and the two Node.js Lambdas
 frontend/                      The admin web app (Next.js)
-docs/                          Documentation, the architecture diagram and evaluation notes
+docs/                          Documentation and the architecture diagram
 ```
 
 The API paths are `/documents`, `/documents/upload-url`, `/documents/{id}`, `/sync`, `/sync/status`, `/retrieve` and `/settings`. See the [API Documentation](./docs/APIDoc.md).
 
 ## Deployment
 
-The backend is deployed with the AWS CDK (`npx cdk deploy KoboAdminStack`, run from `backend/`). The admin web app is built by AWS Amplify from the `main` branch, so merging to `main` deploys it. The [Deployment Guide](./docs/deploymentGuide.md) covers the prerequisites, creating the first admin user, setting the Amplify variables, verification and cleanup.
+The recommended way to deploy is the one-shot script at the repository root:
+
+```bash
+AWS_REGION=us-west-2 ./deploy.sh
+```
+
+This handles CDK bootstrap, stack deploy, Amplify app creation, environment variables, the first admin user and an optional system-tier seed — all in one run. See the [Deployment Guide](./docs/deploymentGuide.md) for prerequisites, verification and cleanup.
+
+For updates after the initial deploy, re-run `./deploy.sh` or deploy only the backend stack:
+
+```bash
+cd backend
+npx cdk deploy KoboAdminStack \
+  -c frontendUrl=https://main.<amplify-app-id>.amplifyapp.com
+```
+
+The admin web app is built by AWS Amplify from the `main` branch — merging to `main` triggers an automatic rebuild and deploy of the frontend.
 
 ## Documentation
 
