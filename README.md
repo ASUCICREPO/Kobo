@@ -23,7 +23,7 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System tier:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. System-tier documents can be uploaded two ways:
+- **System tier:** the Questionnaire Methodology Reference. It is always searched, and when system passages exist, the top 2 are always returned. System-tier documents can be uploaded two ways:
   - **Via the admin UI:** on the Upload page, set **Document Tier** to **System guidance**. Sector and setting are fixed to `general` / `any` automatically.
   - **Via the command-line:** run `ingest.ts` with a `manifest.csv` row that has `folder=system`.
 - **Sector tier (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance. Upload these through the admin web app using the default **Sector document** tier, or via `POST /documents`.
@@ -87,9 +87,9 @@ The local `query` command and the review step call the retrieval function direct
 2. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
 3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance. If `settings` is given, the sector search is limited to those settings plus documents tagged `any`. With several settings, one sector search runs per setting and the results are merged; a passage found more than once keeps its best score.
 4. **Score.** Similarity = 1 − cosine distance.
-5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules.
+5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules. They take 2 of the `maxResults` slots, not 2 extra. If the knowledge base has fewer than 2 system passages, only those are reserved. If it has none, for example on a fresh deployment, no slots are reserved and every slot can go to sector passages.
 6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
-7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the 2 system passages are kept.
+7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the reserved system passages are kept.
 
 Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not part of Phase 1.
 

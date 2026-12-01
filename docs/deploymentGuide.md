@@ -283,14 +283,17 @@ Do not put the Amplify domain or any other deployment-specific URL into the repo
 
 ### Seed the system-tier knowledge base
 
-The system tier (always-on question-design guidance) is loaded with the command-line ingestion script. Run this once after the first deployment, and again whenever the Questionnaire Methodology Reference is updated:
+The system tier (always-on question-design guidance) is empty after a fresh deployment. Until you add the Questionnaire Methodology Reference, retrieval returns only sector passages. Add it once after the first deployment, and again whenever the document is updated. There are two ways:
 
-```powershell
-cd backend
-KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<your-profile> AWS_REGION=<region> npx ts-node src/ingest.ts
-```
+- **From the admin app:** sign in, open **Upload knowledge**, set **Document Tier** to **System guidance**, and upload the document. The app fixes the sector to `general` and the setting to `any`.
+- **From the command line**, if you have `backend/manifest.csv` and the source files in `data/`:
 
-This reads `backend/manifest.csv` and ingests the system-tier document (`questionnaire-methodology-reference.md`) with `folder: system`. Documents uploaded through the admin app are always stored in the sector folder.
+  ```powershell
+  cd backend
+  KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<your-profile> AWS_REGION=<region> npx ts-node src/ingest.ts
+  ```
+
+  This reads `backend/manifest.csv` and ingests the system-tier document (`questionnaire-methodology-reference.md`) with `folder: system`.
 
 ### Subscribe to alarms
 

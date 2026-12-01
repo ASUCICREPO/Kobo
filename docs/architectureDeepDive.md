@@ -34,7 +34,7 @@ The knowledge base has two tiers. Records in the **system** tier hold always-on 
 
 ### Upload and sync
 
-1. On the Upload page, the admin picks a file and fills in the sector, setting, programme name, document type, year, source and topics.
+1. On the Upload page, the admin picks a file, chooses the document tier (sector document or system guidance), and fills in the sector, setting, programme name, document type, year, source and topics. For system guidance the app fixes the sector to `general` and the setting to `any`.
 2. The browser calls `POST /documents/upload-url`. The Lambda checks the file name and extension and returns a presigned S3 upload URL that is valid for five minutes. The object key is `documents/` plus a random UUID plus the file name.
 3. The browser uploads the file straight to the S3 documents bucket with that URL.
 4. The browser calls `POST /documents` to save the document's metadata. The record starts with the status `PENDING`. The document ID is the file name.
@@ -82,7 +82,7 @@ The retrieval code is TypeScript in `backend/src/retrieval/`. The same code serv
 3. **Search the system tier.** This search always runs, on its own, filtered to the system folder, and returns up to 10 results.
 4. **Search the sector tier.** The search is filtered to the sector and to the requested settings plus documents tagged `any`, and returns up to the effective `maxResults`. If several settings are given, one search runs per setting in parallel, and a passage found more than once keeps its best score.
 5. **Convert distance to similarity.** S3 Vectors returns a distance. With the cosine metric, the similarity is 1 minus the distance. Everything after this point uses the similarity, where higher is better.
-6. **Reserve the system floor.** The two best system passages are always kept, even if they score low.
+6. **Reserve the system floor.** The two best system passages are always kept, even if they score low. The floor is taken from whatever the system search returned. With fewer than two system passages, only those are kept, and with none the floor is empty, so no slots are reserved and the whole `maxResults` budget goes to the other passages. Floor passages count toward `maxResults`, and they are sorted by score with the rest rather than placed first.
 7. **Apply the relevance threshold.** Every other passage that scores below 0.3 is dropped. The threshold is provisional.
 8. **Merge, sort and cap.** The results are merged without duplicates, sorted once by score from high to low with ties broken by passage ID, and cut to the effective `maxResults`. The floor passages are kept and the lowest-ranked others are dropped first.
 9. **Return** each result with `id`, `text`, `folder`, `sector`, `docType`, `source`, `heading`, `score`, `setting`, `programme`, `topics` and `year`.
@@ -93,7 +93,7 @@ The defaults are in `backend/src/config/config.ts`:
 |---------|---------|
 | Default results per request | 10 |
 | Maximum results per request | 30 |
-| System passages always returned | 2 |
+| System passages always returned (when the system tier has passages) | 2 |
 | Top results fetched by the system search | 10 |
 | Minimum relevance score | 0.3 |
 | Embedding model | Titan Text Embeddings V2, 1,024 dimensions, cosine distance |
@@ -316,15 +316,18 @@ These decisions are recorded in the stack, the project requirements or the desig
 
 ---
 
-### System-tier seed is managed outside the admin app
+### System-tier documents can be added from the admin app or the command line
 
-**Decision:** The system-tier document (`questionnaire-methodology-reference.md`, `folder: system`) is ingested using the command-line script `backend/src/ingest.ts` with the Phase 1 manifest, not through the admin web app.
+**Decision:** The system-tier document (the Questionnaire Methodology Reference) can be added in two ways:
 
-**Rationale:** The admin upload flow always stores documents in the sector folder. There is no UI field to choose the system folder, by design — system guidance is set by the deployment team, not by end-user uploads.
+- From the admin app: on the Upload page, set **Document Tier** to **System guidance**. The app sends `folder: "system"` to `POST /documents`.
+- From the command line: run `backend/src/ingest.ts` with a manifest row that has `folder=system`. `deploy.sh` offers this as an optional step.
 
-**How to seed:** `KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<profile> npx ts-node src/ingest.ts` using the manifest at `backend/manifest.csv`.
+**Rationale:** Admins can maintain the always-on guidance without developer help, and the command-line path still supports a scripted first deployment.
 
-**Tradeoff:** A fresh deployment requires a manual seed step to populate the system tier before retrieval returns guidance passages.
+**How to seed from the command line:** `KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<profile> npx ts-node src/ingest.ts` using the manifest at `backend/manifest.csv`.
+
+**Tradeoff:** Any admin can change the system tier, and its best passages are returned on every request, so a wrong upload affects every result. A fresh deployment has no system passages, so no slots are reserved and retrieval returns only sector passages until a system document is added.
 
 ---
 

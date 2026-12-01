@@ -54,7 +54,8 @@ Each chunk is stored with a stable ID of the form `fileId:zero-padded-index`.
    - one restricted to the **enabled sectors** (skipped if no sectors are enabled) and, if settings are given, to those settings plus documents tagged `any`.
 4. Convert the vector-store distance to a similarity score (higher is better).
 5. Reserve a guaranteed minimum number of system results (the "system floor"), exempt from the
-   relevance threshold.
+   relevance threshold. The floor counts toward the max results. If the system folder has fewer
+   passages than the floor size, only those are reserved; if it has none, nothing is reserved.
 6. Drop remaining results below the minimum relevance threshold.
 7. Merge, then stable-sort by similarity (descending), breaking ties by chunk ID (ascending).
 8. Cap to the effective max results, always preserving the system floor.

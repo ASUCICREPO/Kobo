@@ -181,7 +181,7 @@ Retrieval:
 1. **Request:** the caller sends a query, a sector and one or more survey settings to `POST /retrieve` with a Cognito token.
 2. **Embed:** the query is embedded with Amazon Titan Text Embeddings V2.
 3. **Search:** one search covers the always-on system tier, and one covers the requested sector and settings.
-4. **Rank:** the two best system passages are always kept. Other passages below a minimum score are dropped. The rest are sorted by score, cut to the requested count, and returned as JSON.
+4. **Rank:** the two best system passages are always kept, once a system document has been added. Other passages below a minimum score are dropped. The rest are sorted by score, cut to the requested count, and returned as JSON.
 
 Ingestion:
 
@@ -223,7 +223,7 @@ The [Architecture Deep Dive](./architectureDeepDive.md) describes each flow in d
 
 ##### Feature 1: Two-tier retrieval
 
-The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference, that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. The two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
+The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference, that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. Once a system document has been added, the two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. They take two of the requested result slots. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
 
 ##### Feature 2: Filters by sector and survey setting
 
