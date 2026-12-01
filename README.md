@@ -1,8 +1,8 @@
-# Kobo: knowledge retrieval for the AI form builder (Phase 1)
+# Kobo: knowledge retrieval for the AI form builder
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See `docs/phase1-retrieval.md` for the retrieval design.
+The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See the [Retrieval note](./docs/phase1-retrieval.md) for the retrieval design.
 
 ## Architecture
 
@@ -91,7 +91,7 @@ The local `query` command and the review step call the retrieval function direct
 6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
 7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the reserved system passages are kept.
 
-Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not part of Phase 1.
+Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not included.
 
 ## Prerequisites
 
@@ -219,7 +219,7 @@ The admin web app is built by AWS Amplify from the `main` branch — merging to 
 | [Modification Guide](./docs/modificationGuide.md) | Maintainers | Change the web app, API, retrieval settings and embedding model |
 | [API Documentation](./docs/APIDoc.md) | Integrators | Routes, requests, responses and errors |
 | [Architecture Deep Dive](./docs/architectureDeepDive.md) | Engineers | Components, flows, data model, security and decisions |
-| [Phase 1 retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
+| [Retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
 | [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 
@@ -228,6 +228,27 @@ Kobo's source documents (`data/`), the manifest, and evaluation inputs and outpu
 ## Safety and Privacy
 
 The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token. The admin routes (documents, sync and settings) also require the user to be in the `kobo-admin` Cognito group.
+
+## Disclaimer
+
+This solution was built to meet KoboToolbox's requirements for its AI form builder, and it was tested with Kobo's WASH documents. It is provided as is, under the MIT License, with no warranty. Before you use it for your own use case, review the following:
+
+- **Your own content.** Kobo's source documents are not in this repository. You need your own documents, and the right to store them. Only Markdown (`.md`) and plain text (`.txt`) files are accepted, so convert other formats first.
+- **Kobo-specific choices.** The sectors, sources, settings, document types and topics on the Upload page are written for Kobo's humanitarian surveys (see the [Modification Guide](./docs/modificationGuide.md)). The system tier assumes one set of question-design guidance that should appear in every result.
+- **Retrieval quality.** The relevance threshold (0.3), chunk sizes and result counts were set for Kobo's documents, and the threshold is provisional. There is no reranker or keyword matching. Test with your own queries, for example with the review step, and tune the settings in `backend/src/config/config.ts`.
+- **Region and model.** The system uses Amazon Titan Text Embeddings V2 and Amazon S3 Vectors in `us-west-2`. Check that both are available in your region. Changing the embedding model needs a new vector index and a fresh ingestion.
+- **One copy per account and region.** The stack uses fixed resource names, and it sets the account-level API Gateway logging role for the region. See the [Deployment Guide](./docs/deploymentGuide.md).
+- **Data retention.** The documents bucket, the documents table and the vector store are kept when the stack is deleted. Plan how long to keep uploaded documents and how to delete them.
+- **Cost.** Every query and every ingested passage calls Amazon Bedrock, which is billed per request, and the other services are billed by use.
+- **No generated answers.** The system only retrieves and returns passages. Guardrails, prompt-injection protection and any generated responses are the responsibility of the application that calls it.
+
+## Credits
+
+This application was developed by:
+
+- Harsh Tita – AI Cloud Developer
+- Advait Kankati – AI Cloud Developer
+- Arti Javkar – UI/UX Designer
 
 ## License
 
