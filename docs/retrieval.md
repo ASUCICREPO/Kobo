@@ -1,11 +1,11 @@
-# Phase 1 — RAG Knowledge Retrieval
+# RAG Knowledge Retrieval
 
-A short, self-contained note on the Phase 1 knowledge-retrieval component for KoboToolbox's
+A short, self-contained note on the knowledge-retrieval component for KoboToolbox's
 AI form builder. This does not depend on the internal spec documents.
 
-## What Phase 1 does
+## What the retrieval component does
 
-Phase 1 is a local-run component: retrieval, ingestion and review run as scripts using AWS credentials, with no HTTP API in front of them (the repository also holds the admin infrastructure and web app described in the README). It has
+The same retrieval code serves the deployed `POST /retrieve` API and a set of command-line scripts that run locally with AWS credentials. The API, the admin web app and the infrastructure are described in the README; this note covers the retrieval code and the scripts. It has
 three parts:
 
 - **Retrieval function** — given a query, optional enabled sectors, and an optional max
@@ -13,7 +13,7 @@ three parts:
 - **Ingestion script** — loads the knowledge documents listed in a manifest into the vector
   store (one-time / re-runnable setup).
 - **Review step** — runs a set of test queries once each and writes a CSV for Kobo to review
-  output format and quality. This CSV is the Phase 1 deliverable.
+  output format and quality.
 
 Question generation and survey assembly are done by Kobo's AI form builder agent, not here.
 
@@ -93,7 +93,7 @@ them. The query text is never written to logs.
 
 ## Configuration
 
-Settings (with Phase 1 starting values):
+Settings (with their starting values):
 
 - Embedding model/provider — default Amazon Bedrock Titan; overridable (open-weight preferred
   long-term). The same model must be used for ingestion and retrieval.

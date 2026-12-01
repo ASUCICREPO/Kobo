@@ -124,7 +124,7 @@ npx ts-node src/ingest.ts
 - `review.ts` runs a batch of queries from a CSV and writes the results to a CSV and a JSON file.
 - `ingest.ts` loads the documents listed in the manifest into the vector store. It changes AWS resources; see [Working with AWS safely](#working-with-aws-safely).
 
-The [README](../README.md) and [Phase 1 retrieval note](./phase1-retrieval.md) list the options and environment variables.
+The [README](../README.md) and [Retrieval note](./retrieval.md) list the options and environment variables.
 
 ### Infrastructure
 

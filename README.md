@@ -2,7 +2,7 @@
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See the [Retrieval note](./docs/phase1-retrieval.md) for the retrieval design.
+The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See the [Retrieval note](./docs/retrieval.md) for the retrieval design.
 
 ## Architecture
 
@@ -219,7 +219,7 @@ The admin web app is built by AWS Amplify from the `main` branch — merging to 
 | [Modification Guide](./docs/modificationGuide.md) | Maintainers | Change the web app, API, retrieval settings and embedding model |
 | [API Documentation](./docs/APIDoc.md) | Integrators | Routes, requests, responses and errors |
 | [Architecture Deep Dive](./docs/architectureDeepDive.md) | Engineers | Components, flows, data model, security and decisions |
-| [Retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
+| [Retrieval note](./docs/retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
 | [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 

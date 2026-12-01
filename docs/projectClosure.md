@@ -318,7 +318,7 @@ Other improvements the project notes point to:
 - [Modification Guide](./modificationGuide.md)
 - [API Documentation](./APIDoc.md)
 - [Architecture Deep Dive](./architectureDeepDive.md)
-- [Phase 1 retrieval note](./phase1-retrieval.md)
+- [Retrieval note](./retrieval.md)
 - Evaluation notes in `docs/evaluation/`
 
 ### Handoff Note
