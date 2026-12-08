@@ -13,6 +13,7 @@ This guide explains how to deploy the Kobo knowledge retrieval and admin system 
   - [Install Dependencies](#install-dependencies)
   - [Environment Configuration](#environment-configuration)
 - [Deployment](#deployment)
+  - [Option 1: One-command deploy (recommended)](#option-1-one-command-deploy-recommended)
   - [Backend Deployment](#backend-deployment)
   - [Create the First Admin User](#create-the-first-admin-user)
   - [Frontend Deployment](#frontend-deployment)
@@ -152,6 +153,58 @@ The web app needs four variables, which you set in Amplify after the backend is 
 
 ## Deployment
 
+### Option 1: One-command deploy (recommended)
+
+The `deploy.sh` script at the repository root deploys the whole system in one run. It is a Bash script, so run it from Git Bash, WSL, macOS, Linux or AWS CloudShell. It is not a PowerShell script.
+
+1. **Preview the changes first** (optional). A dry run checks your tools and credentials, shows the `cdk diff`, and changes nothing:
+
+   ```bash
+   AWS_PROFILE=<your-profile> AWS_REGION=us-west-2 ./deploy.sh --dry-run
+   ```
+
+2. **Deploy:**
+
+   ```bash
+   chmod +x deploy.sh
+   AWS_PROFILE=<your-profile> AWS_REGION=us-west-2 ./deploy.sh
+   ```
+
+   If `AWS_REGION` is not set, the script uses your profile's region, or `us-west-2` if the profile has none. Add `--yes` to skip the account confirmation prompt.
+
+The script runs these steps in order:
+
+1. **Pre-flight checks.** Confirms AWS CLI v2, Node.js 20 or newer, npm and curl, prints the account, region and identity, checks that `amazon.titan-embed-text-v2:0` is available, and stops if `KoboAdminStack` is busy or failed. It then asks you to confirm the account and region.
+2. **Backend dependencies and CDK bootstrap.** Runs `npm ci` in `backend/` and bootstraps the CDK if the account and region are not bootstrapped yet.
+3. **Amplify app.** Finds the Amplify app (default name `Kobo`) for this repository, or creates it from `amplify.yml` and connects the `main` branch with automatic builds on. Creating the app needs a GitHub personal access token. Set `GITHUB_TOKEN`, or the script asks for it with a hidden prompt.
+4. **Backend stack.** Deploys `KoboAdminStack` with `-c frontendUrl=https://main.<amplify-app-id>.amplifyapp.com`, so CORS is set to the Amplify URL in a single deploy.
+5. **Web app variables and build.** Sets `AMPLIFY_MONOREPO_APP_ROOT` and the three `NEXT_PUBLIC_` variables from the stack outputs, then starts an Amplify build and waits for it to finish.
+6. **Admin user and alarm email** (optional). Creates the admin user with a permanent password, which it asks for with a hidden prompt, and adds the user to the `kobo-admin` group. If `ALARM_EMAIL` is set, it subscribes that address to the alarm topic.
+7. **System-tier seed** (optional). If `backend/manifest.csv` and `data/` are present, it loads only the manifest rows with `folder=system` into the vector bucket. If they are missing, it skips this step. Upload the Questionnaire Methodology Reference from the Upload page with **Document Tier** set to **System guidance** instead.
+8. **Smoke test and summary.** Checks that `POST /retrieve` returns `401` without a token and that the web app's `/login` page returns `200`, then prints the web app URL, API URL, user pool ID and account.
+
+Optional settings, all passed as environment variables:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `AWS_PROFILE` | The CLI default | AWS CLI profile to deploy with |
+| `AWS_REGION` | The profile's region, else `us-west-2` | Region to deploy to |
+| `AMPLIFY_APP_ID` | Looked up by name | Use this existing Amplify app |
+| `AMPLIFY_APP_NAME` | `Kobo` | Amplify app name to find or create |
+| `AMPLIFY_BRANCH` | `main` | Git branch that Amplify builds |
+| `GITHUB_REPO_URL` | This repository's `origin` remote | Repository that Amplify connects to |
+| `GITHUB_TOKEN` | Asked for if needed | GitHub personal access token. Needed only when the Amplify app does not exist yet. |
+| `ADMIN_EMAIL` | Asked for, Enter skips | Admin user to create and add to `kobo-admin` |
+| `ALARM_EMAIL` | None | Email address to subscribe to the alarm topic |
+| `SEED_SYSTEM_TIER` | Asked for | `yes` loads the system tier, `no` skips it |
+| `CDK_REQUIRE_APPROVAL` | `never` | Passed to `cdk deploy --require-approval` |
+
+The GitHub token and the admin password are read from hidden prompts or the environment. The script never writes them to disk or prints them.
+
+The script is safe to re-run. Each step creates what is missing and updates what exists, so you can also use it to update a deployment. When it finishes, continue with [Post-Deployment Verification](#post-deployment-verification). If you subscribed an alarm email, confirm the subscription from the email that SNS sends.
+
+The sections below do the same thing by hand.
+
 ### Backend Deployment
 
 1. **Go to the backend folder.**
@@ -230,14 +283,17 @@ Do not put the Amplify domain or any other deployment-specific URL into the repo
 
 ### Seed the system-tier knowledge base
 
-The system tier (always-on question-design guidance) is loaded with the command-line ingestion script. Run this once after the first deployment, and again whenever the Questionnaire Methodology Reference is updated:
+The system tier (always-on question-design guidance) is empty after a fresh deployment. Until you add the Questionnaire Methodology Reference, retrieval returns only sector passages. Add it once after the first deployment, and again whenever the document is updated. There are two ways:
 
-```powershell
-cd backend
-KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<your-profile> AWS_REGION=<region> npx ts-node src/ingest.ts
-```
+- **From the admin app:** sign in, open **Upload knowledge**, set **Document Tier** to **System guidance**, and upload the document. The app fixes the sector to `general` and the setting to `any`.
+- **From the command line**, if you have `backend/manifest.csv` and the source files in `data/`:
 
-This reads `backend/manifest.csv` and ingests the system-tier document (`questionnaire-methodology-reference.md`) with `folder: system`. Documents uploaded through the admin app are always stored in the sector folder.
+  ```powershell
+  cd backend
+  KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<your-profile> AWS_REGION=<region> npx ts-node src/ingest.ts
+  ```
+
+  This reads `backend/manifest.csv` and ingests the system-tier document (`questionnaire-methodology-reference.md`) with `folder: system`.
 
 ### Subscribe to alarms
 

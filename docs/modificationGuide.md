@@ -128,7 +128,7 @@ The retrieval behavior is controlled by constants at the top of this file. Both 
 |----------|---------|--------|------------------------|
 | `DEFAULT_MAX_RESULTS` | 10 | Passages returned by the command-line scripts when a request does not say (the API has its own default, see below) | No |
 | `DEFAULT_MAX_RESULTS_HARD_CAP` | 30 | The most a request can ask for | No |
-| `DEFAULT_MIN_SYSTEM_RESULTS` | 2 | System passages that are always returned | No |
+| `DEFAULT_MIN_SYSTEM_RESULTS` | 2 | System passages that are always returned, when the system tier has passages. They count toward `maxResults`. | No |
 | `DEFAULT_SYSTEM_SEARCH_TOP_K` | 10 | How many system passages are fetched before the floor is chosen | No |
 | `DEFAULT_MIN_RELEVANCE_THRESHOLD` | 0.3 | The minimum score for other passages | No |
 | `DEFAULT_MIN_CHUNK_CHARS` | 200 | Pieces smaller than this are merged into a neighbour | Yes |

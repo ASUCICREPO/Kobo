@@ -1,11 +1,11 @@
-# Phase 1 — RAG Knowledge Retrieval
+# RAG Knowledge Retrieval
 
-A short, self-contained note on the Phase 1 knowledge-retrieval component for KoboToolbox's
+A short, self-contained note on the knowledge-retrieval component for KoboToolbox's
 AI form builder. This does not depend on the internal spec documents.
 
-## What Phase 1 does
+## What the retrieval component does
 
-Phase 1 is a local-run component: retrieval, ingestion and review run as scripts using AWS credentials, with no HTTP API in front of them (the repository also holds the admin infrastructure and web app described in the README). It has
+The same retrieval code serves the deployed `POST /retrieve` API and a set of command-line scripts that run locally with AWS credentials. The API, the admin web app and the infrastructure are described in the README; this note covers the retrieval code and the scripts. It has
 three parts:
 
 - **Retrieval function** — given a query, optional enabled sectors, and an optional max
@@ -13,7 +13,7 @@ three parts:
 - **Ingestion script** — loads the knowledge documents listed in a manifest into the vector
   store (one-time / re-runnable setup).
 - **Review step** — runs a set of test queries once each and writes a CSV for Kobo to review
-  output format and quality. This CSV is the Phase 1 deliverable.
+  output format and quality.
 
 Question generation and survey assembly are done by Kobo's AI form builder agent, not here.
 
@@ -54,7 +54,8 @@ Each chunk is stored with a stable ID of the form `fileId:zero-padded-index`.
    - one restricted to the **enabled sectors** (skipped if no sectors are enabled) and, if settings are given, to those settings plus documents tagged `any`.
 4. Convert the vector-store distance to a similarity score (higher is better).
 5. Reserve a guaranteed minimum number of system results (the "system floor"), exempt from the
-   relevance threshold.
+   relevance threshold. The floor counts toward the max results. If the system folder has fewer
+   passages than the floor size, only those are reserved; if it has none, nothing is reserved.
 6. Drop remaining results below the minimum relevance threshold.
 7. Merge, then stable-sort by similarity (descending), breaking ties by chunk ID (ascending).
 8. Cap to the effective max results, always preserving the system floor.
@@ -92,7 +93,7 @@ them. The query text is never written to logs.
 
 ## Configuration
 
-Settings (with Phase 1 starting values):
+Settings (with their starting values):
 
 - Embedding model/provider — default Amazon Bedrock Titan; overridable (open-weight preferred
   long-term). The same model must be used for ingestion and retrieval.

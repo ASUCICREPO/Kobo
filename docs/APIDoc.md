@@ -113,7 +113,7 @@ Embeds the query, searches the always-on system tier and the requested sector, a
 | `score` | Similarity to the query. Cosine similarity ranges from −1 to 1; in practice results stay above 0 because the minimum relevance threshold (0.3) filters low-scoring passages. The two reserved system-floor passages are exempt from the threshold and may score below 0.3. Higher is always better. |
 | `setting`, `programme`, `topics`, `year` | Tags saved with the document. Any of them can be empty. |
 
-Results are sorted from highest to lowest score, with ties broken by `id`. The two best system passages are always included, and passages from other tiers below the minimum score are left out, so the list can be shorter than `maxResults` or empty.
+Results are sorted from highest to lowest score, with ties broken by `id`. When the knowledge base has system passages, the two best are always included and count toward `maxResults`. If there are no system passages, no slots are reserved. Passages from other tiers below the minimum score are left out, so the list can be shorter than `maxResults` or empty.
 
 **Errors**
 
@@ -204,7 +204,8 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `filename` | string | Yes | The file name |
-| `sector` | string | Yes | The sector, for example `wash` |
+| `folder` | string | No | The knowledge tier: `sector` (default) or `system` |
+| `sector` | string | Yes | The sector, for example `wash`. Stored as sent. The admin app sends `general` for system documents. |
 | `setting` | string | Yes | The survey setting, for example `household` |
 | `programme` | string | Yes | The programme or document name |
 | `docType` | string | Yes | One of `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
@@ -223,9 +224,9 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 
 The response contains the whole saved record. `uploadedBy` is taken from the token's email claim.
 
-Documents saved through this route are always indexed in the sector folder (`folder = sector`). There is no field to choose the system folder. The always-on system guidance is loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
+The `folder` value is copied to every passage at ingestion. Omit it, or send `sector`, for sector knowledge. Send `system` for always-on question-design guidance, such as the Questionnaire Methodology Reference. System documents are searched on every request, whatever the sector or setting. The admin app sends `system` when **Document Tier** is set to **System guidance**, together with `sector: "general"` and `setting: "any"`. System guidance can also be loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
 
-**Errors:** `400` with `Missing required fields: [...]`.
+**Errors:** `400` with `Missing required fields: [...]` or `Invalid folder. Must be one of: ['sector', 'system']`.
 
 ### DELETE /documents/{id} - Delete a document
 

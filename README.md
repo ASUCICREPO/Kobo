@@ -1,8 +1,8 @@
-# Kobo: knowledge retrieval for the AI form builder (Phase 1)
+# Kobo: knowledge retrieval for the AI form builder
 
 A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
-The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See `docs/phase1-retrieval.md` for the retrieval design.
+The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See the [Retrieval note](./docs/retrieval.md) for the retrieval design.
 
 ## Architecture
 
@@ -23,7 +23,7 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System tier:** the Questionnaire Methodology Reference. It is always searched, and the top 2 passages are always returned. System-tier documents can be uploaded two ways:
+- **System tier:** the Questionnaire Methodology Reference. It is always searched, and when system passages exist, the top 2 are always returned. System-tier documents can be uploaded two ways:
   - **Via the admin UI:** on the Upload page, set **Document Tier** to **System guidance**. Sector and setting are fixed to `general` / `any` automatically.
   - **Via the command-line:** run `ingest.ts` with a `manifest.csv` row that has `folder=system`.
 - **Sector tier (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance. Upload these through the admin web app using the default **Sector document** tier, or via `POST /documents`.
@@ -87,11 +87,11 @@ The local `query` command and the review step call the retrieval function direct
 2. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
 3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance. If `settings` is given, the sector search is limited to those settings plus documents tagged `any`. With several settings, one sector search runs per setting and the results are merged; a passage found more than once keeps its best score.
 4. **Score.** Similarity = 1 − cosine distance.
-5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules.
+5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules. They take 2 of the `maxResults` slots, not 2 extra. If the knowledge base has fewer than 2 system passages, only those are reserved. If it has none, for example on a fresh deployment, no slots are reserved and every slot can go to sector passages.
 6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
-7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the 2 system passages are kept.
+7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the reserved system passages are kept.
 
-Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not part of Phase 1.
+Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not included.
 
 ## Prerequisites
 
@@ -219,7 +219,7 @@ The admin web app is built by AWS Amplify from the `main` branch — merging to 
 | [Modification Guide](./docs/modificationGuide.md) | Maintainers | Change the web app, API, retrieval settings and embedding model |
 | [API Documentation](./docs/APIDoc.md) | Integrators | Routes, requests, responses and errors |
 | [Architecture Deep Dive](./docs/architectureDeepDive.md) | Engineers | Components, flows, data model, security and decisions |
-| [Phase 1 retrieval note](./docs/phase1-retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
+| [Retrieval note](./docs/retrieval.md) | Engineers | The retrieval pipeline, chunking and settings in short form |
 | [Project Closure](./docs/projectClosure.md) | Delivery teams | Scope, deliverables and handoff summary |
 ## Not in this repository
 
@@ -228,6 +228,27 @@ Kobo's source documents (`data/`), the manifest, and evaluation inputs and outpu
 ## Safety and Privacy
 
 The retrieval function never writes the query text to logs. The system returns passages from the documents you upload and does not generate answers. Uploaded documents are stored in Amazon S3, and their passages are stored in the vector index, so upload only documents you are allowed to store. Admins sign in through Amazon Cognito, and every API route requires a valid token. The admin routes (documents, sync and settings) also require the user to be in the `kobo-admin` Cognito group.
+
+## Disclaimer
+
+This solution was built to meet KoboToolbox's requirements for its AI form builder, and it was tested with Kobo's WASH documents. It is provided as is, under the MIT License, with no warranty. Before you use it for your own use case, review the following:
+
+- **Your own content.** Kobo's source documents are not in this repository. You need your own documents, and the right to store them. Only Markdown (`.md`) and plain text (`.txt`) files are accepted, so convert other formats first.
+- **Kobo-specific choices.** The sectors, sources, settings, document types and topics on the Upload page are written for Kobo's humanitarian surveys (see the [Modification Guide](./docs/modificationGuide.md)). The system tier assumes one set of question-design guidance that should appear in every result.
+- **Retrieval quality.** The relevance threshold (0.3), chunk sizes and result counts were set for Kobo's documents, and the threshold is provisional. There is no reranker or keyword matching. Test with your own queries, for example with the review step, and tune the settings in `backend/src/config/config.ts`.
+- **Region and model.** The system uses Amazon Titan Text Embeddings V2 and Amazon S3 Vectors in `us-west-2`. Check that both are available in your region. Changing the embedding model needs a new vector index and a fresh ingestion.
+- **One copy per account and region.** The stack uses fixed resource names, and it sets the account-level API Gateway logging role for the region. See the [Deployment Guide](./docs/deploymentGuide.md).
+- **Data retention.** The documents bucket, the documents table and the vector store are kept when the stack is deleted. Plan how long to keep uploaded documents and how to delete them.
+- **Cost.** Every query and every ingested passage calls Amazon Bedrock, which is billed per request, and the other services are billed by use.
+- **No generated answers.** The system only retrieves and returns passages. Guardrails, prompt-injection protection and any generated responses are the responsibility of the application that calls it.
+
+## Credits
+
+This application was developed by:
+
+- Harsh Tita – AI Cloud Developer
+- Advait Kankati – AI Cloud Developer
+- Arti Javkar – UI/UX Designer
 
 ## License
 

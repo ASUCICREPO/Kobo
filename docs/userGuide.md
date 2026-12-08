@@ -58,6 +58,7 @@ The menu on the left has four items: **Documents**, **Upload knowledge**, **Sear
 
    | Field | What to enter |
    |-------|---------------|
+   | **Document Tier** | **Sector document** (the default) for sector knowledge, or **System guidance** for always-on question-design guidance. See [Adding system guidance](#adding-system-guidance). |
    | **Document Name** | A short, readable name. It is filled in from the file name, and you can change it. |
    | **Sector** | The subject area: WASH, Nutrition, Shelter, Health, Education or Food Security |
    | **Source / Organization** | Who published the document, for example UNICEF, WHO, WFP, OCHA, IFRC, Sphere, JMP, MICS7, SMOSS or Other |
@@ -70,7 +71,11 @@ The menu on the left has four items: **Documents**, **Upload knowledge**, **Sear
 
 The page shows when the knowledge base was last updated, or that it has not been synced yet. The page checks the form before it uploads anything. If something is missing, it tells you: "Please select a file first", "Document name is required" or "Select at least one topic". A file of the wrong type or over 50 MB is rejected as soon as you choose it. If a step fails after that, the message names the step, for example "Uploading file failed: …". Choose **Cancel** to leave without uploading.
 
-Documents uploaded here are always added as sector knowledge. You cannot add the always-on system guidance (the Questionnaire Methodology Reference) from the app. A developer loads it with the command-line ingestion script.
+#### Adding system guidance
+
+Most documents are sector knowledge. A search finds them only when its sector and setting match the document's tags. System guidance is searched on every request, whatever the sector or setting. When system guidance has been added, the two best passages from it are included in every result. Use it only for universal question-design guidance, such as the Questionnaire Methodology Reference.
+
+To add system guidance, set **Document Tier** to **System guidance**. The app fixes **Sector** to `general` and **Setting** to `any`, and you cannot change them. It also pre-fills **Document Type** with Guidance and **Topics Covered** with `general`, which you can change. Fill in the other fields and choose **Sync Now** as usual. A developer can also load system guidance with the command-line ingestion script (see the [Deployment Guide](./deploymentGuide.md#seed-the-system-tier-knowledge-base)).
 
 ---
 
