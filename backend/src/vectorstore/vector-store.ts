@@ -30,6 +30,8 @@ export interface VectorQueryFilter {
   sector?: { $in: string[] };
   /** When set, restrict sector results to documents for this setting plus 'any'. */
   setting?: { $in: string[] };
+  /** When set, restrict results to chunks of this passage type. */
+  passageType?: 'question' | 'overview';
 }
 
 /** A single vector returned from {@link VectorStore.query}. */

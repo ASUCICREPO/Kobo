@@ -24,6 +24,18 @@ export interface RetrievalInput {
    * Omit to search across all settings without a setting filter.
    */
   settings?: string[];
+  /**
+   * Optional passage type filter. When set to `'question'`, the sector search
+   * is restricted to chunks classified as actual question content (question
+   * wording + response options). Set by the formbuilder AI Agent to avoid
+   * overview/index chunks ranking above the actual questions.
+   *
+   * - `'question'` — sector search filtered to question passages only.
+   *   Falls back to unfiltered if no question passages are found, with
+   *   `fallbackUsed: true` in the result.
+   * - `'any'` (default) — no passage type filter, all chunk types returned.
+   */
+  passageType?: 'question' | 'any';
 }
 
 /**
@@ -52,6 +64,13 @@ export interface ResultItem {
  */
 export interface RetrievalResult {
   results: ResultItem[];
+  /**
+   * Set to `true` when `passageType: 'question'` was requested but the
+   * filtered sector search returned zero results, causing an automatic fallback
+   * to unfiltered results. The caller (e.g. the formbuilder AI Agent) can use
+   * this flag to know it received general content rather than targeted questions.
+   */
+  fallbackUsed?: boolean;
 }
 
 /**
@@ -72,6 +91,13 @@ export interface KnowledgeRecordFilterableMetadata {
   topics: string;
   /** Publication year of the document (e.g. 2018, 2025). Empty for undated documents. */
   year: string;
+  /**
+   * Whether this chunk is a question passage ('question') or an overview/index
+   * passage ('overview'). Used by the formbuilder AI Agent to filter results to
+   * actual question content only. Classified deterministically at ingest time
+   * by passage-classifier.ts.
+   */
+  passageType: 'question' | 'overview';
 }
 
 /**

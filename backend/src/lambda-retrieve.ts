@@ -52,9 +52,10 @@ export const handler = async (
       sector?: string;
       settings?: string[];
       maxResults?: number;
+      passageType?: string;
     };
 
-    const { query, sector, settings, maxResults } = body;
+    const { query, sector, settings, maxResults, passageType } = body;
 
     if (!query || typeof query !== 'string' || query.trim() === '') {
       return respond(400, { error: 'query is required and must be a non-empty string' });
@@ -86,6 +87,7 @@ export const handler = async (
       enabledSectors: [sector.trim()],
       settings,
       maxResults: typeof maxResults === 'number' ? maxResults : 10,
+      passageType: passageType === 'question' ? 'question' : 'any',
     };
 
     const fn = await getRetrievalFunction();

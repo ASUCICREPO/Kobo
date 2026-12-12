@@ -28,6 +28,7 @@ import { createConfig } from './config/config';
 import { createEmbeddingProvider } from './embedding/embedding-provider';
 import { S3VectorStore } from './vectorstore/s3-vector-store';
 import { chunkDocument } from './ingestion/chunking';
+import { classifyPassageType } from './ingestion/passage-classifier';
 import type { KnowledgeRecord } from './types';
 
 const ddbClient = new DynamoDBClient({});
@@ -136,6 +137,7 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
             programme: doc.programme ?? '',
             topics:    doc.topics    ?? '',
             year:      doc.year      ?? '',
+            passageType: classifyPassageType(doc.source ?? doc.filename, chunk.heading),
             text:      chunk.text,
             heading:   chunk.heading,
           },

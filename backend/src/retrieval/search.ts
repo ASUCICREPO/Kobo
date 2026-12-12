@@ -79,6 +79,12 @@ export interface SearchResults {
    * search was skipped (the `system-only` scope).
    */
   sector: ScoredChunk[];
+  /**
+   * Set to true when `passageType: 'question'` was requested but the filtered
+   * sector search returned zero results, triggering an automatic fallback to
+   * the unfiltered sector search.
+   */
+  fallbackUsed?: boolean;
 }
 
 /**
@@ -110,50 +116,31 @@ export async function runSearches(
     topK: systemTopK,
   });
 
-  // 3. Sector search: single-pass (one setting or none) or multi-pass (multiple
-  //    settings). Multi-pass runs one search per setting in parallel and merges
-  //    the results, deduplicating by id (highest score wins).
-  const settings = resolved.settings;
-  let sectorRaw: VectorQueryResult[];
-
-  if (settings && settings.length > 1) {
-    // Multi-pass: run one sector search per setting in parallel, then merge.
-    const passes = await Promise.all(
-      settings.map((setting) => {
-        const filter = buildSectorFilterForSetting(resolved, setting);
-        if (filter === null) return Promise.resolve<VectorQueryResult[]>([]);
-        return vectorStore.query({ vector, filter, topK: resolved.effectiveMaxResults });
-      }),
-    );
-    // Deduplicate across passes — keep the copy with the lowest distance
-    // (highest similarity) when the same chunk appears in multiple passes.
-    const byId = new Map<string, VectorQueryResult>();
-    for (const pass of passes) {
-      for (const r of pass) {
-        const existing = byId.get(r.id);
-        if (!existing || r.distance < existing.distance) {
-          byId.set(r.id, r);
-        }
-      }
-    }
-    sectorRaw = Array.from(byId.values());
-  } else {
-    // Single-pass (existing path).
-    const sectorFilter = buildSectorFilter(resolved);
-    sectorRaw =
-      sectorFilter === null
-        ? []
-        : await vectorStore.query({
-            vector,
-            filter: sectorFilter,
-            topK: resolved.effectiveMaxResults,
-          });
-  }
+  // 3. Sector search: single-pass or multi-pass, with optional passageType filter.
+  const sectorRaw = await runSectorSearch(resolved, vector, vectorStore);
 
   // 4. Convert each raw distance to a similarity so higher means more relevant.
+  //    If passageType:'question' was requested but the filtered sector results
+  //    are empty, fall back to unfiltered and set fallbackUsed:true.
+  const sectorScored = sectorRaw.map((r) => toScoredChunk(r, 'sector', config.distanceMetric));
+
+  if (resolved.passageType === 'question' && sectorScored.length === 0) {
+    // Fallback: re-run the sector search without the passageType filter
+    const fallbackResolved = { ...resolved, passageType: 'any' as const };
+    const fallbackResults = await runSectorSearch(
+      fallbackResolved, vector, vectorStore,
+    );
+    return {
+      system: systemRaw.map((r) => toScoredChunk(r, 'system', config.distanceMetric)),
+      sector: fallbackResults.map((r) => toScoredChunk(r, 'sector', config.distanceMetric)),
+      fallbackUsed: true,
+    };
+  }
+
   return {
     system: systemRaw.map((r) => toScoredChunk(r, 'system', config.distanceMetric)),
-    sector: sectorRaw.map((r) => toScoredChunk(r, 'sector', config.distanceMetric)),
+    sector: sectorScored,
+    fallbackUsed: false,
   };
 }
 
@@ -188,18 +175,21 @@ function buildSectorFilter(resolved: ResolvedRetrievalInput): VectorQueryFilter 
   const scope = resolved.sectorScope;
   const firstSetting = resolved.settings?.[0];
   const settingFilter = firstSetting ? { $in: [firstSetting, 'any'] } : undefined;
+  const passageFilter: Partial<VectorQueryFilter> = resolved.passageType === 'question'
+    ? { passageType: 'question' }
+    : {};
 
   switch (scope.kind) {
     case 'system-only':
       return null;
     case 'all':
       return settingFilter
-        ? { folder: 'sector', setting: settingFilter }
-        : { folder: 'sector' };
+        ? { folder: 'sector', setting: settingFilter, ...passageFilter }
+        : { folder: 'sector', ...passageFilter };
     case 'restricted':
       return settingFilter
-        ? { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter }
-        : { folder: 'sector', sector: { $in: scope.sectors } };
+        ? { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter, ...passageFilter }
+        : { folder: 'sector', sector: { $in: scope.sectors }, ...passageFilter };
   }
 }
 
@@ -213,14 +203,51 @@ function buildSectorFilterForSetting(
 ): VectorQueryFilter | null {
   const scope = resolved.sectorScope;
   const settingFilter = { $in: [setting, 'any'] };
+  const passageFilter: Partial<VectorQueryFilter> = resolved.passageType === 'question'
+    ? { passageType: 'question' }
+    : {};
 
   switch (scope.kind) {
     case 'system-only':
       return null;
     case 'all':
-      return { folder: 'sector', setting: settingFilter };
+      return { folder: 'sector', setting: settingFilter, ...passageFilter };
     case 'restricted':
-      return { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter };
+      return { folder: 'sector', sector: { $in: scope.sectors }, setting: settingFilter, ...passageFilter };
+  }
+}
+
+/**
+ * Run sector searches (single- or multi-pass) for a given resolved input,
+ * returning raw VectorQueryResults. Used by the fallback path.
+ */
+async function runSectorSearch(
+  resolved: ResolvedRetrievalInput,
+  vector: number[],
+  vectorStore: VectorStore,
+): Promise<VectorQueryResult[]> {
+  const settings = resolved.settings;
+  if (settings && settings.length > 1) {
+    const passes = await Promise.all(
+      settings.map((setting) => {
+        const filter = buildSectorFilterForSetting(resolved, setting);
+        if (filter === null) return Promise.resolve<VectorQueryResult[]>([]);
+        return vectorStore.query({ vector, filter, topK: resolved.effectiveMaxResults });
+      }),
+    );
+    const byId = new Map<string, VectorQueryResult>();
+    for (const pass of passes) {
+      for (const r of pass) {
+        const existing = byId.get(r.id);
+        if (!existing || r.distance < existing.distance) byId.set(r.id, r);
+      }
+    }
+    return Array.from(byId.values());
+  } else {
+    const sectorFilter = buildSectorFilter(resolved);
+    return sectorFilter === null
+      ? []
+      : vectorStore.query({ vector, filter: sectorFilter, topK: resolved.effectiveMaxResults });
   }
 }
 

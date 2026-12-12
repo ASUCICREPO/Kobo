@@ -64,6 +64,11 @@ export interface ResolvedRetrievalInput {
    * per setting, results merged. Each pass always includes 'any'-setting docs.
    */
   settings?: string[];
+  /**
+   * Passage type filter. 'question' restricts the sector search to question
+   * passages only. 'any' (default) returns all passage types.
+   */
+  passageType: 'question' | 'any';
 }
 
 /** A validation error describing why an input could not be resolved. */
@@ -120,6 +125,7 @@ export function resolveRetrievalInput(
             .map(s => s.trim().toLowerCase())
             .filter(s => s.length > 0)
         : undefined,
+      passageType: input.passageType === 'question' ? 'question' : 'any',
     },
   };
 }

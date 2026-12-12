@@ -8,7 +8,7 @@ function makeChunk(id: string, score: number, folder: 'system' | 'sector') {
     id,
     score,
     folder,
-    metadata: { id, text: 'text', heading: 'h', folder, sector: 'wash', docType: 'questionnaire' as const, source: 'src', setting: 'any', programme: '', topics: '', year: '' },
+    metadata: { id, text: 'text', heading: 'h', folder, sector: 'wash', docType: 'questionnaire' as const, source: 'src', setting: 'any', programme: '', topics: '', year: '', passageType: 'question' as const },
   };
 }
 
