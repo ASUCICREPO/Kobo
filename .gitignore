@@ -136,6 +136,7 @@ How to read the verified evaluation entries 53 to 103.pdf
 
 # Passage type design decision — keep local only (share manually when ready)
 docs/passage-type-classification.md
+docs/passagetype-distribution.md
 
 # Evaluation scripts — keep local only
 backend/src/eval-combined.ts

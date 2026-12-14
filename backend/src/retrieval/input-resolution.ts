@@ -69,6 +69,11 @@ export interface ResolvedRetrievalInput {
    * passages only. 'any' (default) returns all passage types.
    */
   passageType: 'question' | 'any';
+  /**
+   * Whether to run the system search and include system-tier (QMR) chunks.
+   * Defaults to false — the system search is skipped unless explicitly requested.
+   */
+  includeSystemGuidance: boolean;
 }
 
 /** A validation error describing why an input could not be resolved. */
@@ -126,6 +131,7 @@ export function resolveRetrievalInput(
             .filter(s => s.length > 0)
         : undefined,
       passageType: input.passageType === 'question' ? 'question' : 'any',
+      includeSystemGuidance: input.includeSystemGuidance === true,
     },
   };
 }

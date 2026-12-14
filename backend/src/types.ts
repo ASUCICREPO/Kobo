@@ -25,6 +25,15 @@ export interface RetrievalInput {
    */
   settings?: string[];
   /**
+   * When `true`, the system-tier document (Questionnaire Methodology Reference)
+   * is included in results via the system floor. When `false` (default), the
+   * system search is skipped and only sector content is returned.
+   *
+   * Pass `true` only when the caller explicitly needs form-design methodology
+   * guidance. For standard question retrieval, leave this unset.
+   */
+  includeSystemGuidance?: boolean;
+  /**
    * Optional passage type filter. When set to `'question'`, the sector search
    * is restricted to chunks classified as actual question content (question
    * wording + response options). Set by the formbuilder AI Agent to avoid
