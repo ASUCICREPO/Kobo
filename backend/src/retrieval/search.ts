@@ -107,17 +107,24 @@ export async function runSearches(
   //    message never contains the query text (Requirements 2.4, 3.9).
   const vector = await embedQuery(resolved.query, embeddingProvider);
 
-  // 2. System search: always runs, independently of the sector search, with
-  //    topK = systemSearchTopK, never below minSystemResults (Req 3.1, 3.2).
+  // 2. System search: runs only when includeSystemGuidance is true.
+  //    When false (the default) the system pool is empty, the floor is 0,
+  //    and no QMR chunks appear in results unless explicitly requested.
   const systemTopK = Math.max(config.systemSearchTopK, config.minSystemResults);
-  const systemRaw = await vectorStore.query({
-    vector,
-    filter: { folder: 'system' },
-    topK: systemTopK,
-  });
+  const systemRaw = resolved.includeSystemGuidance
+    ? await vectorStore.query({ vector, filter: { folder: 'system' }, topK: systemTopK })
+    : [];
 
   // 3. Sector search: single-pass or multi-pass, with optional passageType filter.
-  const sectorRaw = await runSectorSearch(resolved, vector, vectorStore);
+  //    When reranking is enabled and passageType='question', fetch a larger
+  //    candidate pool (rerankerCandidates = 30) so the reranker has more to
+  //    work with. Otherwise use effectiveMaxResults.
+  const sectorTopK =
+    resolved.passageType === 'question' && config.rerankerEnabled
+      ? config.rerankerCandidates
+      : resolved.effectiveMaxResults;
+
+  const sectorRaw = await runSectorSearch(resolved, vector, vectorStore, sectorTopK);
 
   // 4. Convert each raw distance to a similarity so higher means more relevant.
   //    If passageType:'question' was requested but the filtered sector results
@@ -128,7 +135,7 @@ export async function runSearches(
     // Fallback: re-run the sector search without the passageType filter
     const fallbackResolved = { ...resolved, passageType: 'any' as const };
     const fallbackResults = await runSectorSearch(
-      fallbackResolved, vector, vectorStore,
+      fallbackResolved, vector, vectorStore, sectorTopK,
     );
     return {
       system: systemRaw.map((r) => toScoredChunk(r, 'system', config.distanceMetric)),
@@ -220,11 +227,15 @@ function buildSectorFilterForSetting(
 /**
  * Run sector searches (single- or multi-pass) for a given resolved input,
  * returning raw VectorQueryResults. Used by the fallback path.
+ *
+ * @param topK  Number of candidates to request from the vector store.
+ *              Callers pass either effectiveMaxResults or rerankerCandidates.
  */
 async function runSectorSearch(
   resolved: ResolvedRetrievalInput,
   vector: number[],
   vectorStore: VectorStore,
+  topK: number,
 ): Promise<VectorQueryResult[]> {
   const settings = resolved.settings;
   if (settings && settings.length > 1) {
@@ -232,7 +243,7 @@ async function runSectorSearch(
       settings.map((setting) => {
         const filter = buildSectorFilterForSetting(resolved, setting);
         if (filter === null) return Promise.resolve<VectorQueryResult[]>([]);
-        return vectorStore.query({ vector, filter, topK: resolved.effectiveMaxResults });
+        return vectorStore.query({ vector, filter, topK });
       }),
     );
     const byId = new Map<string, VectorQueryResult>();
@@ -247,7 +258,7 @@ async function runSectorSearch(
     const sectorFilter = buildSectorFilter(resolved);
     return sectorFilter === null
       ? []
-      : vectorStore.query({ vector, filter: sectorFilter, topK: resolved.effectiveMaxResults });
+      : vectorStore.query({ vector, filter: sectorFilter, topK });
   }
 }
 
