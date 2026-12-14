@@ -21,14 +21,15 @@ let retrievalFn: RetrievalFunction | null = null;
 async function getRetrievalFunction(): Promise<RetrievalFunction> {
   if (retrievalFn) return retrievalFn;
 
-  const config           = createConfig();
+  const config            = createConfig();
   const embeddingProvider = createEmbeddingProvider(config);
-  const vectorStore      = new S3VectorStore({
+  const vectorStore       = new S3VectorStore({
     vectorBucketName: process.env.VECTOR_BUCKET_NAME!,
     indexName:        process.env.INDEX_NAME!,
   });
+  const rerankerModelArn  = process.env.RERANKER_MODEL_ARN;
 
-  retrievalFn = createRetrievalFunction({ config, embeddingProvider, vectorStore });
+  retrievalFn = createRetrievalFunction({ config, embeddingProvider, vectorStore, rerankerModelArn });
   return retrievalFn;
 }
 
@@ -52,9 +53,11 @@ export const handler = async (
       sector?: string;
       settings?: string[];
       maxResults?: number;
+      passageType?: string;
+      includeSystemGuidance?: boolean;
     };
 
-    const { query, sector, settings, maxResults } = body;
+    const { query, sector, settings, maxResults, passageType, includeSystemGuidance } = body;
 
     if (!query || typeof query !== 'string' || query.trim() === '') {
       return respond(400, { error: 'query is required and must be a non-empty string' });
@@ -86,6 +89,8 @@ export const handler = async (
       enabledSectors: [sector.trim()],
       settings,
       maxResults: typeof maxResults === 'number' ? maxResults : 10,
+      passageType: passageType === 'question' ? 'question' : 'any',
+      includeSystemGuidance: includeSystemGuidance === true,
     };
 
     const fn = await getRetrievalFunction();

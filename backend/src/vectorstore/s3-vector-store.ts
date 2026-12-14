@@ -319,6 +319,9 @@ export function toS3VectorsFilter(
   if (filter.setting !== undefined) {
     conditions.push({ setting: { $in: filter.setting.$in } });
   }
+  if (filter.passageType !== undefined) {
+    conditions.push({ passageType: { $eq: filter.passageType } });
+  }
 
   if (conditions.length === 0) {
     return {};

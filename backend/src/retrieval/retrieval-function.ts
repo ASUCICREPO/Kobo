@@ -41,6 +41,7 @@ import type { RetrievalInput, RetrievalResult } from '../types';
 import { resolveRetrievalInput } from './input-resolution';
 import { runSearches } from './search';
 import { mergeResults } from './merge';
+import { rerankChunks } from './reranker';
 
 /**
  * The Retrieval_Function contract. Identical to the interface a future API
@@ -65,6 +66,12 @@ export interface RetrievalFunctionDependencies {
   config: Config;
   embeddingProvider: EmbeddingProvider;
   vectorStore: VectorStore;
+  /**
+   * Optional ARN of the Amazon Rerank foundation model. When set and
+   * `passageType='question'`, the reranker is applied to sector candidates
+   * before merging. Sourced from the `RERANKER_MODEL_ARN` Lambda env var.
+   */
+  rerankerModelArn?: string;
 }
 
 /**
@@ -92,11 +99,13 @@ export class DefaultRetrievalFunction implements RetrievalFunction {
   private readonly config: Config;
   private readonly embeddingProvider: EmbeddingProvider;
   private readonly vectorStore: VectorStore;
+  private readonly rerankerModelArn: string | undefined;
 
   constructor(deps: RetrievalFunctionDependencies) {
     this.config = deps.config;
     this.embeddingProvider = deps.embeddingProvider;
     this.vectorStore = deps.vectorStore;
+    this.rerankerModelArn = deps.rerankerModelArn;
   }
 
   /**
@@ -124,9 +133,31 @@ export class DefaultRetrievalFunction implements RetrievalFunction {
       this.config,
     );
 
+    // 2a. Optional reranking: when passageType='question' and a reranker model
+    //     ARN is configured, rerank the sector candidate pool before merging.
+    //     Skip when fallback was used (pool is unfiltered overview content —
+    //     reranking general content adds cost without targeted benefit).
+    //     System floor chunks bypass reranking entirely.
+    let finalSearchResults = searchResults;
+    if (
+      resolved.passageType === 'question' &&
+      this.config.rerankerEnabled &&
+      this.rerankerModelArn &&
+      !searchResults.fallbackUsed &&
+      searchResults.sector.length > 0
+    ) {
+      const rerankedSector = await rerankChunks(
+        resolved.query,
+        searchResults.sector,
+        this.rerankerModelArn,
+        resolved.effectiveMaxResults,
+      );
+      finalSearchResults = { ...searchResults, sector: rerankedSector };
+    }
+
     // 3. Merge / threshold / order / cap into the uniform `{ results }`
     //    envelope (Requirements 1.1, 1.6, 1.7).
-    return mergeResults(searchResults, resolved.effectiveMaxResults, this.config);
+    return mergeResults(finalSearchResults, resolved.effectiveMaxResults, this.config);
   }
 }
 

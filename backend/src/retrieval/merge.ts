@@ -69,8 +69,7 @@ export function mergeResults(
   searchResults: SearchResults,
   effectiveMaxResults: number,
   config: MergeConfig,
-): RetrievalResult {
-  // 1. Reserve the system floor: the top `minSystemResults` system chunks by
+): RetrievalResult {  // 1. Reserve the system floor: the top `minSystemResults` system chunks by
   //    the deterministic order (score desc, ties by id asc). Fewer than
   //    `minSystemResults` system chunks => reserve whatever exists. The floor
   //    is exempt from the threshold and is retained under the cap, but it is
@@ -140,7 +139,10 @@ export function mergeResults(
   const capped = ordered.filter((chunk) => keep.has(chunk.id));
 
   // 6. Map each surviving scored chunk to the uniform result item shape.
-  return { results: capped.map(toResultItem) };
+  return {
+    results: capped.map(toResultItem),
+    ...(searchResults.fallbackUsed ? { fallbackUsed: true } : {}),
+  };
 }
 
 /**

@@ -125,3 +125,19 @@ code-review-fix/
 
 # Client-facing deployment guide — keep local only
 docs/client-deployment-guide.md
+
+# Evaluation artefacts — keep local only
+docs/evaluation-guide.md
+docs/evaluation-guide.html
+docs/evaluation-guide.pdf
+evaluation-report.html
+eval-verified-entries-53-103.xlsx
+How to read the verified evaluation entries 53 to 103.pdf
+
+# Passage type design decision — keep local only (share manually when ready)
+docs/passage-type-classification.md
+docs/passagetype-distribution.md
+
+# Evaluation scripts — keep local only
+backend/src/eval-combined.ts
+backend/src/test-classifier.ts

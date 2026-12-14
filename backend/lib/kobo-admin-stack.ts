@@ -236,7 +236,16 @@ export class KoboAdminStack extends cdk.Stack {
       actions: ['bedrock:InvokeModel'],
       resources: [
         `arn:aws:bedrock:${this.region}::foundation-model/amazon.titan-embed-text-v2:0`,
+        `arn:aws:bedrock:${this.region}::foundation-model/amazon.rerank-v1:0`,
       ],
+    });
+
+    // bedrock:Rerank is required by the Bedrock Rerank API (bedrock-agent-runtime).
+    // AWS does not support resource-level scoping for this action — Resource:* is mandatory.
+    const bedrockRerankPolicy = new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['bedrock:Rerank'],
+      resources: ['*'],
     });
 
     // ── Helper: create a Python Lambda ──────────────────────────────────
@@ -377,16 +386,18 @@ export class KoboAdminStack extends cdk.Stack {
         minify: false,
         sourceMap: false,
         externalModules: [],
-        nodeModules: ['@aws-sdk/client-s3vectors'],
+        nodeModules: ['@aws-sdk/client-s3vectors', '@aws-sdk/client-bedrock-agent-runtime'],
       },
       environment: {
-        VECTOR_BUCKET_NAME: vectorBucketName,
-        INDEX_NAME:         vectorIndexName,
-        FRONTEND_URL:       frontendUrl,
+        VECTOR_BUCKET_NAME:  vectorBucketName,
+        INDEX_NAME:          vectorIndexName,
+        FRONTEND_URL:        frontendUrl,
+        RERANKER_MODEL_ARN:  `arn:aws:bedrock:${this.region}::foundation-model/amazon.rerank-v1:0`,
       },
     });
     retrieveLambda.addToRolePolicy(s3VectorsReadPolicy);  // read-only — cannot delete/write vectors
     retrieveLambda.addToRolePolicy(bedrockPolicy);
+    retrieveLambda.addToRolePolicy(bedrockRerankPolicy);
 
     // ── API Gateway CloudWatch logging role (account-level one-time setup) ──
     const apiGatewayLoggingRole = new iam.Role(this, 'ApiGatewayCloudWatchRole', {
@@ -584,7 +595,7 @@ export class KoboAdminStack extends cdk.Stack {
       },
       {
         id: 'AwsSolutions-IAM5',
-        reason: 'ADR: S3Vectors wildcard | Rationale: S3Vectors SDK requires bucket/* ARN for index-level operations; no CDK L2 grant method exists | Alternative: Per-index ARNs (rejected — index ARN not known until runtime)',
+        reason: 'ADR: S3Vectors wildcard + bedrock:Rerank | Rationale: (1) S3Vectors SDK requires bucket/* ARN for index-level operations; no CDK L2 grant method exists. (2) bedrock:Rerank action does not support resource-level scoping in IAM — AWS requires Resource:* (see https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-prereq.html) | Alternative: Per-index ARNs for S3Vectors (rejected — index ARN not known until runtime); resource-level for bedrock:Rerank (not supported by AWS)',
       },
       {
         id: 'AwsSolutions-APIG2',

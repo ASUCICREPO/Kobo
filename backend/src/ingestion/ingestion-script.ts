@@ -54,6 +54,7 @@ import type { VectorStore } from '../vectorstore/vector-store';
 import { setupIndex } from '../vectorstore/setup-index';
 import { chunkDocument } from './chunking';
 import { readManifest } from './manifest';
+import { classifyPassageType } from './passage-classifier';
 import type { KnowledgeRecord, ManifestRow } from '../types';
 
 /**
@@ -232,6 +233,7 @@ export class IngestionScript {
           programme: row.programme,
           topics: row.topics,
           year: row.year,
+          passageType: classifyPassageType(row.source, chunk.heading),
           text: chunk.text,
           heading: chunk.heading,
         },

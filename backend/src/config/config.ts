@@ -35,10 +35,20 @@ export const DEFAULT_MIN_SYSTEM_RESULTS = 2;
 export const DEFAULT_SYSTEM_SEARCH_TOP_K = 10;
 
 /**
- * Provisional minimum relevance threshold (similarity, higher is better).
- * Expected to be tuned after the first Evaluation_Output is reviewed with Kobo.
+ * Minimum relevance threshold. Set to 0 — the passageType filter and
+ * Amazon Rerank model already act as quality gates; an additional cosine
+ * similarity cutoff would drop reranker-ranked chunks and return sparse
+ * results for specific queries.
  */
-export const DEFAULT_MIN_RELEVANCE_THRESHOLD = 0.3;
+export const DEFAULT_MIN_RELEVANCE_THRESHOLD = 0;
+
+/** Reranker defaults. */
+export const DEFAULT_RERANKER_ENABLED = true;
+/**
+ * Number of sector candidates to fetch from the vector store before reranking.
+ * A larger pool gives the reranker more signal to work with.
+ */
+export const DEFAULT_RERANKER_CANDIDATES = 30;
 
 /**
  * Single configuration object shared by ingestion and retrieval.
@@ -74,6 +84,18 @@ export interface Config {
   systemSearchTopK: number;
   /** Provisional 0.3 — to be tuned after the first Evaluation_Output. */
   minRelevanceThreshold: number;
+
+  // Reranking
+  /**
+   * When true and passageType='question', the Amazon Rerank model is applied to
+   * the sector candidate pool before merge. Default true.
+   */
+  rerankerEnabled: boolean;
+  /**
+   * Number of sector candidates to fetch from the vector store when reranking.
+   * Larger pools give the reranker more to work with. Default 30.
+   */
+  rerankerCandidates: number;
 }
 
 /**
@@ -114,6 +136,9 @@ export const defaultConfig: Config = {
   minSystemResults: DEFAULT_MIN_SYSTEM_RESULTS,
   systemSearchTopK: DEFAULT_SYSTEM_SEARCH_TOP_K,
   minRelevanceThreshold: DEFAULT_MIN_RELEVANCE_THRESHOLD,
+
+  rerankerEnabled: DEFAULT_RERANKER_ENABLED,
+  rerankerCandidates: DEFAULT_RERANKER_CANDIDATES,
 };
 
 /**
