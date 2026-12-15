@@ -58,7 +58,7 @@ The stack does not set token lifetimes, so Cognito's defaults apply. When a toke
 
 ### POST /retrieve - Find relevant passages
 
-Embeds the query, searches the always-on system tier and the requested sector, and returns the best passages. The pipeline is described in the Architecture Deep Dive.
+Embeds the query, searches the requested sector, and returns the best passages. Optionally, it limits the search to question passages and reranks them, and it also searches the system tier. The pipeline is described in the Architecture Deep Dive.
 
 **Request body**
 
@@ -68,6 +68,8 @@ Embeds the query, searches the always-on system tier and the requested sector, a
 | `sector` | string | Yes | One sector name, for example `wash`. |
 | `settings` | string[] | Yes | A non-empty list of survey settings, for example `["household"]`. Documents tagged `any` are always included. One entry runs one search. Several entries run one search per setting and merge the results. |
 | `maxResults` | number | No | How many passages to return. Default 10. The most the API will return is 30. |
+| `passageType` | string | No | `question` searches only question passages (question wording and response options), fetches 30 candidates and reranks them with Amazon Rerank. Any other value, or omitting it, searches all passages without reranking. |
+| `includeSystemGuidance` | boolean | No | `true` also searches the system tier (the Questionnaire Methodology Reference) and returns its two best passages. Default `false`: only sector passages are returned. |
 
 **Example request**
 ```json
@@ -75,7 +77,8 @@ Embeds the query, searches the always-on system tier and the requested sector, a
   "query": "how do I ask about the main source of drinking water",
   "sector": "wash",
   "settings": ["household"],
-  "maxResults": 10
+  "maxResults": 10,
+  "passageType": "question"
 }
 ```
 
@@ -105,15 +108,20 @@ Embeds the query, searches the always-on system tier and the requested sector, a
 |--------------|-------------|
 | `id` | Stable passage ID: the file name without its extension, a colon, and a zero-padded position |
 | `text` | The passage itself. Response options, codes and skip logic stay inside the text. |
-| `folder` | `system` for the always-on guidance (passages from the Questionnaire Methodology Reference), or `sector` |
+| `folder` | `system` for question-design guidance (passages from the Questionnaire Methodology Reference), or `sector` |
 | `sector` | `system` or the sector name |
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection` |
 | `source` | The title of the source document |
 | `heading` | The section the passage comes from |
-| `score` | Similarity to the query. Cosine similarity ranges from −1 to 1; in practice results stay above 0 because the minimum relevance threshold (0.3) filters low-scoring passages. The two reserved system-floor passages are exempt from the threshold and may score below 0.3. Higher is always better. |
+| `score` | Similarity to the query: 1 minus the cosine distance. Cosine similarity ranges from −1 to 1, and higher is better. The minimum relevance threshold is 0, so passages with a negative score are left out. |
 | `setting`, `programme`, `topics`, `year` | Tags saved with the document. Any of them can be empty. |
 
-Results are sorted from highest to lowest score, with ties broken by `id`. When the knowledge base has system passages, the two best are always included and count toward `maxResults`. If there are no system passages, no slots are reserved. Passages from other tiers below the minimum score are left out, so the list can be shorter than `maxResults` or empty.
+| Top-level field | Description |
+|-----------------|-------------|
+| `results` | The passages, as described above |
+| `fallbackUsed` | Present and `true` only when `passageType` was `question` but no question passage matched. The search was then repeated over all passages, without reranking, so the results are general content rather than specific questions. |
+
+Results are sorted from highest to lowest score, with ties broken by `id`. When `includeSystemGuidance` is `true`, the two best system passages are always included and count toward `maxResults`. If the system tier has fewer passages, only those are included. The list can be shorter than `maxResults` or empty.
 
 **Errors**
 
@@ -224,7 +232,7 @@ Registers an uploaded file. The new record starts with `syncStatus` set to `PEND
 
 The response contains the whole saved record. `uploadedBy` is taken from the token's email claim.
 
-The `folder` value is copied to every passage at ingestion. Omit it, or send `sector`, for sector knowledge. Send `system` for always-on question-design guidance, such as the Questionnaire Methodology Reference. System documents are searched on every request, whatever the sector or setting. The admin app sends `system` when **Document Tier** is set to **System guidance**, together with `sector: "general"` and `setting: "any"`. System guidance can also be loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
+The `folder` value is copied to every passage at ingestion. Omit it, or send `sector`, for sector knowledge. Send `system` for question-design guidance, such as the Questionnaire Methodology Reference. System documents are searched when a `/retrieve` request sets `includeSystemGuidance: true`, whatever the sector or setting. The admin app sends `system` when **Document Tier** is set to **System guidance**, together with `sector: "general"` and `setting: "any"`. System guidance can also be loaded with the command-line ingestion script (`backend/src/ingest.ts`), using `KOBO_RAG_BUCKET=kobo-rag-admin` to target the deployed knowledge base.
 
 **Errors:** `400` with `Missing required fields: [...]` or `Invalid folder. Must be one of: ['sector', 'system']`.
 
@@ -471,3 +479,12 @@ For deployment problems, see the Troubleshooting section of the [Deployment Guid
 | Sector and settings are lowercased | The API normalises `sector` and each entry in `settings` to lowercase. `"WASH"` and `"wash"` are treated identically. |
 | Admin routes require `kobo-admin` group | Calls to `/documents`, `/sync` and `/settings` now return 403 if the caller is not in the `kobo-admin` Cognito group. Add all human admins to the group. `/retrieve` is unaffected. |
 | Sync sends one message per document | trigger-sync sends one SQS message per document instead of one message for all. This changes nothing for callers, but document processing is now independent — one failure does not block others. |
+| System guidance is opt-in | `POST /retrieve` no longer searches the system tier by default. Send `includeSystemGuidance: true` to get the two best system passages, as before. |
+| Relevance threshold lowered to 0 | Passages are no longer dropped for scoring below 0.3. Expect fuller result lists, and use `passageType: "question"` to get question passages only. |
+
+### Added
+
+| Change | Detail |
+|--------|--------|
+| `passageType` request field | `"question"` limits the sector search to question passages and reranks 30 candidates with Amazon Rerank. If no question passage matches, the response falls back to all passages and sets `fallbackUsed: true`. |
+| `fallbackUsed` response field | Returned only when the question-only search found nothing and the fallback was used. |

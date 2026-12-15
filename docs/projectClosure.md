@@ -47,7 +47,8 @@ The ASU AI Cloud Innovation Center, powered by AWS, built a configurable, open-s
 The solution delivers:
 
 - A retrieval API (`POST /retrieve`) and command-line scripts, built on Amazon Bedrock embeddings and Amazon S3 Vectors
-- A two-tier knowledge base: always-on question-design guidance, and sector knowledge that callers choose per request, with filters by sector and by survey setting
+- A two-tier knowledge base: question-design guidance that callers can include, and sector knowledge that callers choose per request, with filters by sector, by survey setting and by passage type
+- Reranking of question passages with Amazon Rerank
 - An admin web app, hosted on AWS Amplify, where Kobo administrators upload, list and delete documents and try searches
 - A review step that runs a batch of test queries and writes the results to a CSV, and notes from ten evaluation runs of retrieval quality
 - Infrastructure defined with the AWS CDK, and a documentation set
@@ -180,8 +181,9 @@ Retrieval:
 
 1. **Request:** the caller sends a query, a sector and one or more survey settings to `POST /retrieve` with a Cognito token.
 2. **Embed:** the query is embedded with Amazon Titan Text Embeddings V2.
-3. **Search:** one search covers the always-on system tier, and one covers the requested sector and settings.
-4. **Rank:** the two best system passages are always kept, once a system document has been added. Other passages below a minimum score are dropped. The rest are sorted by score, cut to the requested count, and returned as JSON.
+3. **Search:** one search covers the requested sector and settings, optionally limited to question passages. A second search covers the system tier when the caller asks for system guidance.
+4. **Rerank:** for question searches, 30 candidates are reranked with Amazon Rerank and the best are kept.
+5. **Rank:** when system guidance was requested, its two best passages are always kept. The rest are sorted by score, cut to the requested count, and returned as JSON.
 
 Ingestion:
 
@@ -214,6 +216,7 @@ The [Architecture Deep Dive](./architectureDeepDive.md) describes each flow in d
 ##### AI/ML Services
 
 - **Amazon Bedrock:** Titan Text Embeddings V2 (1,024 dimensions). The embedding model is a configuration setting, because Kobo prefers open-weight models in the longer term.
+- **Amazon Bedrock Rerank:** Amazon Rerank v1, used to reorder question passages
 
 ##### Infrastructure
 
@@ -223,11 +226,15 @@ The [Architecture Deep Dive](./architectureDeepDive.md) describes each flow in d
 
 ##### Feature 1: Two-tier retrieval
 
-The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference, that is searched on every request and cannot be turned off. The sector tier holds sector knowledge and is searched only for the sector the caller names. Once a system document has been added, the two best system passages are always returned, even when they score low, so the guidance reaches the form builder on every request. They take two of the requested result slots. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
+The system tier holds question-design guidance, taken from the Questionnaire Methodology Reference. The form builder can request it with `includeSystemGuidance: true`, and then the two best system passages are always returned, even when they score low. They take two of the requested result slots. The sector tier holds sector knowledge and is searched only for the sector the caller names. The results are sorted by score, with ties broken by passage ID, so the same query returns the same results from an unchanged knowledge base.
 
 ##### Feature 2: Filters by sector and survey setting
 
 Each document is saved with a sector, a survey setting (for example household, school or health facility), a programme, a document type, topics and a year. Retrieval filters by sector and by setting, and documents tagged `any` are always included. A request with several settings runs one search per setting and merges the results. This work followed the first evaluation, which found that queries often returned passages for the wrong setting.
+
+##### Feature 2a: Question passages and reranking
+
+At ingestion, each chunk is classified as a `question` (question wording and response options) or an `overview` (index tables, definitions, introductions and methodology rules), using fixed rules based on question codes in the headings. A request with `passageType: "question"` searches only question passages, fetches 30 candidates and reranks them with Amazon Rerank before keeping the best. If no question passage matches, it falls back to all passages and reports `fallbackUsed: true`. This stops overview chunks from ranking above the actual question. With these two quality gates in place, the minimum relevance score was set to 0.
 
 ##### Feature 3: Document ingestion
 
@@ -239,7 +246,7 @@ Administrators sign in, upload documents with their tags, see each document's st
 
 ##### Feature 5: Evaluation review step
 
-A command-line step reads a CSV of test queries with optional expected sources and markers, runs each once, and writes a CSV and a JSON file with the returned passages and whether the expected one was found and at what rank. The evaluation notes in `docs/evaluation/` record ten evaluation runs.
+A command-line step reads a CSV of test queries with optional expected sources and markers, runs each once, and writes a CSV and a JSON file with the returned passages and whether the expected one was found and at what rank. The evaluation notes in `docs/evaluation/` record ten evaluation runs. A second script, `backend/src/test-reranker-eval.ts`, runs the 104 evaluation queries in three modes (embedding only, passage type filter, and passage type filter with the reranker) to compare them.
 
 ### 4.5 Deployment
 
@@ -288,8 +295,7 @@ The discovery readout lists these items for later phases:
 Other improvements the project notes point to:
 
 - Converting PDF, Word, Excel and PowerPoint files to text during ingestion
-- A reranker or keyword matching to improve ranking for short or paraphrased queries
-- Tuning the minimum relevance score, which is a provisional starting value
+- Keyword matching to improve ranking for short or paraphrased queries, such as a bare question code
 - Security hardening that the stack records as deferred: multi-factor authentication, a web application firewall, API Gateway request validators, and access logging on the documents bucket
 - A CloudWatch dashboard. Alarms for the dead-letter queue, ingest errors and API 5XX responses are in place.
 - Using the document ID, not the file name, as the passage ID prefix, so files with the same name never share passages

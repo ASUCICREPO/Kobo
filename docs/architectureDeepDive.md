@@ -18,7 +18,7 @@ The system has three parts.
 - **Admin.** Kobo team admins use a web app to upload, view and delete documents, change their own settings, and try queries on the Search page. Each upload starts a sync. The app is hosted on AWS Amplify.
 - **Ingestion.** A sync turns the uploaded documents into searchable passages: it splits each document into chunks, embeds them and stores the vectors.
 
-The knowledge base has two tiers. Records in the **system** tier hold always-on question-design guidance and are searched on every request. They come from one document, the Questionnaire Methodology Reference. Records in a **sector** tier (for example `wash`) hold sector knowledge and are searched only for the sector the caller names.
+The knowledge base has two tiers. Records in the **system** tier hold question-design guidance and are searched only when a request sets `includeSystemGuidance: true`. They come from one document, the Questionnaire Methodology Reference. Records in a **sector** tier (for example `wash`) hold sector knowledge and are searched only for the sector the caller names.
 
 ---
 
@@ -43,6 +43,7 @@ The knowledge base has two tiers. Records in the **system** tier hold always-on 
    - set the document to `SYNCING`
    - read the file from S3 as UTF-8 text
    - split it into chunks
+   - tag each chunk's passage type (`question` or `overview`)
    - embed each chunk with Amazon Bedrock
    - store the vectors in S3 Vectors, in batches of up to 500
    - set the document to `SYNCED`, or to `FAILED` with an error message
@@ -50,11 +51,11 @@ The knowledge base has two tiers. Records in the **system** tier hold always-on 
 
 ### Retrieval
 
-1. The caller sends `POST /retrieve` with `query`, `sector` and `settings`, and optionally `maxResults`, plus a Cognito token.
+1. The caller sends `POST /retrieve` with `query`, `sector` and `settings`, and optionally `maxResults`, `passageType` and `includeSystemGuidance`, plus a Cognito token.
 2. API Gateway authorizes the request and invokes the retrieve Lambda, which checks that the three required fields are present.
-3. The Lambda runs the retrieval pipeline described below and returns `{ "results": [...] }`.
+3. The Lambda runs the retrieval pipeline described below and returns `{ "results": [...] }`, plus `"fallbackUsed": true` when the question-only search found nothing.
 
-The Search page in the admin app calls this same route.
+The Search page in the admin app calls this same route, without `passageType` or `includeSystemGuidance`, so it shows sector passages of every type.
 
 ### Delete a document
 
@@ -77,15 +78,19 @@ Each user has a settings record keyed by their Cognito user ID. `GET /settings` 
 
 The retrieval code is TypeScript in `backend/src/retrieval/`. The same code serves the retrieve Lambda and the command-line scripts.
 
-1. **Resolve the input.** A missing or blank query is rejected. `maxResults` defaults to 10 and is capped at 30. For the command-line scripts, an omitted sector list means all sectors, and an empty list means system guidance only. The retrieve Lambda always passes exactly the one sector the caller named.
+1. **Resolve the input.** A missing or blank query is rejected. `maxResults` defaults to 10 and is capped at 30. For the command-line scripts, an omitted sector list means all sectors, and an empty list means no sector search. The retrieve Lambda always passes exactly the one sector the caller named. `passageType` is `question` only when the caller sends exactly that value, otherwise `any`. `includeSystemGuidance` is `true` only when the caller sends `true`.
 2. **Embed the query once** with Amazon Titan Text Embeddings V2 (1,024 dimensions). If the embedding fails, the caller gets a clear error. The query text is never logged.
-3. **Search the system tier.** This search always runs, on its own, filtered to the system folder, and returns up to 10 results.
-4. **Search the sector tier.** The search is filtered to the sector and to the requested settings plus documents tagged `any`, and returns up to the effective `maxResults`. If several settings are given, one search runs per setting in parallel, and a passage found more than once keeps its best score.
+3. **Search the system tier (optional).** Only when `includeSystemGuidance` is `true`: one search filtered to the system folder, returning up to 10 results. Otherwise the system pool is empty.
+4. **Search the sector tier.** The search is filtered to the sector and to the requested settings plus documents tagged `any`. If several settings are given, one search runs per setting in parallel, and a passage found more than once keeps its best score.
+   - With `passageType: "question"`, the filter also requires `passageType = question`, and the search fetches 30 candidates (`rerankerCandidates`) so the reranker has a larger pool.
+   - Otherwise it fetches up to the effective `maxResults`.
+   - **Fallback.** If the question-only search returns nothing, the sector search runs again without the passage type filter, and the response sets `fallbackUsed: true`.
 5. **Convert distance to similarity.** S3 Vectors returns a distance. With the cosine metric, the similarity is 1 minus the distance. Everything after this point uses the similarity, where higher is better.
-6. **Reserve the system floor.** The two best system passages are always kept, even if they score low. The floor is taken from whatever the system search returned. With fewer than two system passages, only those are kept, and with none the floor is empty, so no slots are reserved and the whole `maxResults` budget goes to the other passages. Floor passages count toward `maxResults`, and they are sorted by score with the rest rather than placed first.
-7. **Apply the relevance threshold.** Every other passage that scores below 0.3 is dropped. The threshold is provisional.
-8. **Merge, sort and cap.** The results are merged without duplicates, sorted once by score from high to low with ties broken by passage ID, and cut to the effective `maxResults`. The floor passages are kept and the lowest-ranked others are dropped first.
-9. **Return** each result with `id`, `text`, `folder`, `sector`, `docType`, `source`, `heading`, `score`, `setting`, `programme`, `topics` and `year`.
+6. **Rerank (question passages only).** When `passageType` is `question`, reranking is enabled, a reranker model is configured, the fallback was not used and there are sector candidates, the candidates are sent to the Amazon Bedrock Rerank API with Amazon Rerank (`amazon.rerank-v1:0`). The best effective `maxResults` candidates are kept, each with its original similarity score. If the Rerank call fails, the candidates with the highest similarity are kept instead, so the request still succeeds. System passages are never reranked.
+7. **Reserve the system floor.** When system passages were returned, the two best are always kept, even if they score low. With fewer than two system passages, only those are kept. Floor passages count toward `maxResults`, and they are sorted by score with the rest rather than placed first.
+8. **Apply the relevance threshold.** Every other passage that scores below the threshold is dropped. The threshold is 0, because the passage type filter and the reranker act as the quality gates, and a higher similarity cutoff would remove passages the reranker chose.
+9. **Merge, sort and cap.** The results are merged without duplicates, sorted once by score from high to low with ties broken by passage ID, and cut to the effective `maxResults`. The floor passages are kept and the lowest-ranked others are dropped first.
+10. **Return** each result with `id`, `text`, `folder`, `sector`, `docType`, `source`, `heading`, `score`, `setting`, `programme`, `topics` and `year`, plus `fallbackUsed: true` at the top level when the fallback was used.
 
 The defaults are in `backend/src/config/config.ts`:
 
@@ -93,10 +98,13 @@ The defaults are in `backend/src/config/config.ts`:
 |---------|---------|
 | Default results per request | 10 |
 | Maximum results per request | 30 |
-| System passages always returned (when the system tier has passages) | 2 |
+| System passages always returned (when `includeSystemGuidance` is `true`) | 2 |
 | Top results fetched by the system search | 10 |
-| Minimum relevance score | 0.3 |
+| Minimum relevance score | 0 |
+| Reranker enabled (`DEFAULT_RERANKER_ENABLED`) | `true` |
+| Sector candidates fetched for reranking (`DEFAULT_RERANKER_CANDIDATES`) | 30 |
 | Embedding model | Titan Text Embeddings V2, 1,024 dimensions, cosine distance |
+| Reranker model | Amazon Rerank v1 (`amazon.rerank-v1:0`), set by the `RERANKER_MODEL_ARN` environment variable on the retrieve Lambda |
 
 ---
 
@@ -106,6 +114,12 @@ The ingestion code is in `backend/src/ingestion/` and runs inside the ingestion 
 
 - **Chunking.** Every document is chunked the same way, whatever its type. The text is split at markdown headings. Pieces under 200 characters are merged into a neighbour. Pieces over 2,000 characters are split at natural boundaries (a blank line, a line break or the end of a sentence) with 200 characters of overlap. A heading is never stored on its own.
 - **Passage IDs.** An ID is the file name without its extension, a colon, and a zero-padded position, for example `my-file:0007`. IDs are stable for an unchanged file, and storing a record with an existing ID replaces it.
+- **Passage type.** Each chunk is classified as `question` or `overview` by `backend/src/ingestion/passage-classifier.ts`, using fixed rules and no model call. The rules are applied in order:
+  1. Every chunk from six documents with no question-level headings is `overview`: the Questionnaire Methodology Reference, JMP Service Ladders, JMP Menstrual Health and Bathing Indicators 2025, MICS7 Water Quality Testing Form 2024, JMP SMOSS Global Indicators 2025 and JMP SMOSS Service Authority and Provider Surveys 2025. These are matched by the document's source name.
+  2. For other documents, a chunk is `question` when its heading starts with a known question code, for example `W1`, `XW12`, `G-S3`, `S01a`, `IH2`, `WS5`, `HW1`, `UN15A`, `C1.`, `1a.` or a named Sphere standard such as "Water supply standard 2".
+  3. Everything else is `overview`.
+
+  Both the ingestion Lambda and the command-line ingestion script store the result as `passageType`.
 - **Embedding.** Each chunk is embedded with the same model that is used for queries. The Lambda requests one embedding at a time.
 - **Stored record.** Each vector is stored with the metadata described under [Data Model](#data-model).
 
@@ -131,7 +145,7 @@ The ingestion code is in `backend/src/ingestion/` and runs inside the ingestion 
 
 ### AI and search
 
-- **Amazon Bedrock** provides Titan Text Embeddings V2. The embedding model is a configuration setting.
+- **Amazon Bedrock** provides Titan Text Embeddings V2 for embeddings, and Amazon Rerank v1 for reranking question passages through the Bedrock Rerank API. The embedding model is a configuration setting, and the reranker model is set by the `RERANKER_MODEL_ARN` environment variable.
 - **Amazon S3 Vectors** stores and searches the vectors.
 
 ### Data storage
@@ -163,7 +177,7 @@ The index uses 32-bit float vectors with 1,024 dimensions and the cosine metric.
 
 | Metadata | Type | Content |
 |----------|------|---------|
-| `id`, `folder`, `sector`, `docType`, `source`, `setting`, `programme`, `topics`, `year` | Filterable | Short values used to scope searches |
+| `id`, `folder`, `sector`, `docType`, `source`, `setting`, `programme`, `topics`, `year`, `passageType` | Filterable | Short values used to scope searches. `passageType` is `question` or `overview`. |
 | `text`, `heading` | Not filterable | The passage text and its section heading |
 
 The two non-filterable keys are declared when the index is created and cannot be changed afterwards. See the S3 Vectors [limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html) for the metadata size limits.
@@ -203,7 +217,7 @@ Notes on how the stack is built:
 - **Callers of `/retrieve`.** A caller signs in as a Cognito user. The stack has no API key and no machine-to-machine client.
 - **Uploads.** The presigned POST expires after five minutes. The upload Lambda strips path components from the file name, limits its length, and accepts only `.md` and `.txt` files. A random UUID in the object key stops two uploads from overwriting each other in S3. The presigned POST enforces a maximum file size of 50 MB server-side.
 - **Storage.** DynamoDB tables use AWS-managed encryption. SQS queues use managed server-side encryption. The queues and the documents bucket require TLS. The documents bucket blocks public access, and S3 encrypts new objects by default.
-- **Least privilege.** Each function has its own IAM role. The retrieve Lambda can only read from the vector store. Only the ingestion and delete functions can write or delete vectors. Permission to invoke Bedrock is limited to the one embedding model. The vector store permissions use a wildcard on the bucket's index ARNs, which the stack records as an accepted exception.
+- **Least privilege.** Each function has its own IAM role. The retrieve Lambda can only read from the vector store. Only the ingestion and delete functions can write or delete vectors. Permission to invoke Bedrock models is limited to the embedding model and the Amazon Rerank model. Two permissions use a wildcard, and the stack records both as accepted exceptions: the vector store permissions on the bucket's index ARNs, and `bedrock:Rerank` on the retrieve Lambda, because AWS does not support resource-level permissions for that action.
 - **Privacy.** The retrieval code never logs the query text.
 - **Browser sessions.** The web app keeps the ID, access and refresh tokens in local storage.
 
@@ -226,7 +240,7 @@ The stack documents each cdk-nag finding it accepts. The deferred items, with th
 ## Scalability and Performance
 
 - **Compute.** Lambda scales with demand. DynamoDB uses on-demand capacity, and SQS buffers sync jobs.
-- **Retrieval.** One request makes one embedding call and one vector search for the system tier, plus one search per requested setting for the sector tier. The retrieve Lambda has a 30-second limit.
+- **Retrieval.** One request makes one embedding call and one search per requested setting for the sector tier. It adds one search for the system tier when `includeSystemGuidance` is `true`, one Rerank call when `passageType` is `question`, and a second round of sector searches when the question-only search falls back. The retrieve Lambda has a 30-second limit.
 - **Ingestion.** trigger-sync sends one SQS message per PENDING or FAILED document. The ingest Lambda processes one document per invocation (reserved concurrency = 1). `reportBatchItemFailures` is on, so a failed document is retried independently without blocking others. A sync that starts with 10 pending documents sends 10 messages; each one is retried up to three times before moving to the dead-letter queue. A stale-SYNCING sweep in trigger-sync resets documents stuck in SYNCING for more than 30 minutes to FAILED so they are retried on the next sync.
 - **Table scans.** Listing documents, finding pending documents and finding the last completed sync all scan their tables. This is fine for a modest number of documents. The documents table has a secondary index on `sector` and `uploadedAt` that the list does not use.
 - **Vector store limits.** S3 Vectors limits the size of the metadata on each vector and the number of vectors per request. The chunk size and batch size in the code are chosen to stay within them.
@@ -270,11 +284,29 @@ These decisions are recorded in the stack, the project requirements or the desig
 
 ### Separate system and sector searches
 
-**Decision:** The system tier is searched on its own, and its best passages are reserved before sector results are considered.
+**Decision:** When system guidance is requested, the system tier is searched on its own, and its best passages are reserved before sector results are considered.
 
-**Rationale:** Guaranteed system guidance must appear however the sector passages score. A single combined search could let sector passages crowd it out.
+**Rationale:** Requested system guidance must appear however the sector passages score. A single combined search could let sector passages crowd it out.
 
-**Tradeoff:** Each request makes an extra vector search.
+**Tradeoff:** A request with `includeSystemGuidance: true` makes an extra vector search.
+
+### System guidance is opt-in
+
+**Decision:** The system search runs only when a request sets `includeSystemGuidance: true`. By default, only sector passages are returned.
+
+**Rationale:** Most form-builder requests ask for specific questions, and the system passages are general methodology rules that take two of the result slots. The code reserves them for callers that explicitly need form-design guidance.
+
+**Tradeoff:** Callers must opt in to receive the question-design guidance.
+
+### Passage type filter and reranking
+
+**Decision:** Each chunk is classified at ingestion as `question` or `overview` with fixed rules based on heading patterns and source names. A request with `passageType: "question"` searches only question passages, fetches 30 candidates, and reranks them with Amazon Rerank before the results are capped. If no question passage matches, the search falls back to all passages and reports `fallbackUsed: true`.
+
+**Rationale:** Overview chunks, such as index tables, indicator definitions and section introductions, are similar in wording to the questions they describe, so they often ranked above the actual question. Filtering them out and reranking a larger pool puts question passages first. Rule-based classification is deterministic, free and easy to inspect.
+
+**Alternatives considered:** Keeping only the embedding ranking, and classifying chunks with a language model at ingestion.
+
+**Tradeoff:** The classification rules cover the question codes and document names in Kobo's WASH documents, so new documents may need new patterns. Reranking adds one Bedrock call to each question request. The relevance threshold was lowered to 0 so it does not remove passages the reranker chose.
 
 ### System passages are exempt from the relevance threshold
 
@@ -323,11 +355,11 @@ These decisions are recorded in the stack, the project requirements or the desig
 - From the admin app: on the Upload page, set **Document Tier** to **System guidance**. The app sends `folder: "system"` to `POST /documents`.
 - From the command line: run `backend/src/ingest.ts` with a manifest row that has `folder=system`. `deploy.sh` offers this as an optional step.
 
-**Rationale:** Admins can maintain the always-on guidance without developer help, and the command-line path still supports a scripted first deployment.
+**Rationale:** Admins can maintain the question-design guidance without developer help, and the command-line path still supports a scripted first deployment.
 
 **How to seed from the command line:** `KOBO_RAG_BUCKET=kobo-rag-admin AWS_PROFILE=<profile> npx ts-node src/ingest.ts` using the manifest at `backend/manifest.csv`.
 
-**Tradeoff:** Any admin can change the system tier, and its best passages are returned on every request, so a wrong upload affects every result. A fresh deployment has no system passages, so no slots are reserved and retrieval returns only sector passages until a system document is added.
+**Tradeoff:** Any admin can change the system tier, and its best passages are returned on every request that sets `includeSystemGuidance: true`, so a wrong upload affects all of those results. A fresh deployment has no system passages, so those requests return only sector passages until a system document is added.
 
 ---
 
@@ -335,7 +367,7 @@ These decisions are recorded in the stack, the project requirements or the desig
 
 **Decision:** The retrieval pipeline is custom TypeScript code using S3 Vectors directly, rather than Amazon Bedrock Knowledge Base.
 
-**Rationale:** The two-tier search (system floor + sector), per-setting multi-pass retrieval, the minimum relevance threshold, and the deterministic ordering are all bespoke requirements that Bedrock KB does not expose as configurable knobs. Building the pipeline directly against S3 Vectors gave full control over chunking, scoring, merging and the system-floor guarantee without wrapping a managed abstraction.
+**Rationale:** The two-tier search (optional system floor + sector), per-setting multi-pass retrieval, the passage type filter with its fallback, and the deterministic ordering are all bespoke requirements that Bedrock KB does not expose as configurable knobs. Building the pipeline directly against S3 Vectors gave full control over chunking, scoring, merging and the system-floor guarantee without wrapping a managed abstraction.
 
 **Tradeoff:** More code to own. Prompt-injection protection, guardrails, and any generative response layer are the responsibility of the consumer (Kobo's AI Agent) — this system only retrieves and returns passages, it does not generate answers.
 

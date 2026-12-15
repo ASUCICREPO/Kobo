@@ -58,7 +58,7 @@ The menu on the left has four items: **Documents**, **Upload knowledge**, **Sear
 
    | Field | What to enter |
    |-------|---------------|
-   | **Document Tier** | **Sector document** (the default) for sector knowledge, or **System guidance** for always-on question-design guidance. See [Adding system guidance](#adding-system-guidance). |
+   | **Document Tier** | **Sector document** (the default) for sector knowledge, or **System guidance** for question-design guidance. See [Adding system guidance](#adding-system-guidance). |
    | **Document Name** | A short, readable name. It is filled in from the file name, and you can change it. |
    | **Sector** | The subject area: WASH, Nutrition, Shelter, Health, Education or Food Security |
    | **Source / Organization** | Who published the document, for example UNICEF, WHO, WFP, OCHA, IFRC, Sphere, JMP, MICS7, SMOSS or Other |
@@ -73,7 +73,7 @@ The page shows when the knowledge base was last updated, or that it has not been
 
 #### Adding system guidance
 
-Most documents are sector knowledge. A search finds them only when its sector and setting match the document's tags. System guidance is searched on every request, whatever the sector or setting. When system guidance has been added, the two best passages from it are included in every result. Use it only for universal question-design guidance, such as the Questionnaire Methodology Reference.
+Most documents are sector knowledge. A search finds them only when its sector and setting match the document's tags. System guidance is not tied to a sector or setting. It is returned only when the system calling the knowledge base asks for it, for example when Kobo's form builder needs form-design guidance. Then the two best passages from it are included in the results. Use it only for universal question-design guidance, such as the Questionnaire Methodology Reference.
 
 To add system guidance, set **Document Tier** to **System guidance**. The app fixes **Sector** to `general` and **Setting** to `any`, and you cannot change them. It also pre-fills **Document Type** with Guidance and **Topics Covered** with `general`, which you can change. Fill in the other fields and choose **Sync Now** as usual. A developer can also load system guidance with the command-line ingestion script (see the [Deployment Guide](./deploymentGuide.md#seed-the-system-tier-knowledge-base)).
 
@@ -108,7 +108,7 @@ Use **Search knowledge** to check what the knowledge base returns for a question
 
 If nothing matches, the page says "No chunks matched. Try a different query or setting." Choose **Clear** to start again.
 
-This is the same search that Kobo's form builder uses, so it is a good way to check that a new document can be found.
+This page uses the same search as Kobo's form builder, so it is a good way to check that a new document can be found. It shows sector passages of every kind, such as questions, index tables and definitions. It does not include system guidance, and it does not apply the question-only filtering and reranking that the form builder can request, so the order can differ slightly from what the form builder sees.
 
 ---
 

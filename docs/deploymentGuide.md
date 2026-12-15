@@ -81,7 +81,7 @@ The identity you deploy with must be allowed to create and manage:
 
 To set up the web app, the same or another identity needs permission to create and configure an Amplify app and to connect it to the repository.
 
-At run time, the stack gives the ingestion and retrieve Lambdas permission to invoke the Amazon Titan Text Embeddings V2 model in the stack's region.
+At run time, the stack gives the ingestion and retrieve Lambdas permission to invoke the Amazon Titan Text Embeddings V2 model in the stack's region. It also gives the retrieve Lambda permission to use Amazon Rerank v1 (`amazon.rerank-v1:0`) through the Bedrock Rerank API.
 
 ### Software Dependencies
 
@@ -113,10 +113,10 @@ At run time, the stack gives the ingestion and retrieve Lambdas permission to in
 3. **Check that the embedding model is available** in the region. The command prints the model ID if it is available:
 
    ```powershell
-   aws bedrock list-foundation-models --query "modelSummaries[?modelId=='amazon.titan-embed-text-v2:0'].modelId"
+   aws bedrock list-foundation-models --query "modelSummaries[?modelId=='amazon.titan-embed-text-v2:0' || modelId=='amazon.rerank-v1:0'].modelId"
    ```
 
-   If it prints nothing, choose a region where Amazon Titan Text Embeddings V2 and Amazon S3 Vectors are both available. If the Lambdas later report that the model cannot be invoked, check your account's access to the model in the Amazon Bedrock console.
+   It should print both `amazon.titan-embed-text-v2:0` and `amazon.rerank-v1:0`. If either is missing, choose a region where Amazon Titan Text Embeddings V2, Amazon Rerank and Amazon S3 Vectors are all available. Without the rerank model, question searches still work but use the embedding ranking. If the Lambdas later report that the model cannot be invoked, check your account's access to the model in the Amazon Bedrock console.
 
 4. **Bootstrap the CDK** once for each account and region (see [Install Dependencies](#install-dependencies) first):
 
@@ -283,7 +283,7 @@ Do not put the Amplify domain or any other deployment-specific URL into the repo
 
 ### Seed the system-tier knowledge base
 
-The system tier (always-on question-design guidance) is empty after a fresh deployment. Until you add the Questionnaire Methodology Reference, retrieval returns only sector passages. Add it once after the first deployment, and again whenever the document is updated. There are two ways:
+The system tier (question-design guidance) is empty after a fresh deployment. It is returned only to requests that set `includeSystemGuidance: true`, and until you add the Questionnaire Methodology Reference, those requests return only sector passages. Add it once after the first deployment, and again whenever the document is updated. There are two ways:
 
 - **From the admin app:** sign in, open **Upload knowledge**, set **Document Tier** to **System guidance**, and upload the document. The app fixes the sector to `general` and the setting to `any`.
 - **From the command line**, if you have `backend/manifest.csv` and the source files in `data/`:
@@ -353,6 +353,7 @@ Confirm the subscription from the email Cognito sends.
 - **Web app changes:** merge to `main`. Amplify builds and deploys it.
 - **A new API URL, user pool or app client:** update the matching variables in Amplify, then start a new build.
 - **A different embedding model, dimension or distance metric:** this needs a new vector index and a fresh ingestion of the documents. See the [Modification Guide](./modificationGuide.md).
+- **Updating from a version without passage types:** passages ingested before passage types were added have no `passageType` tag, so `passageType: "question"` requests do not match them and fall back to all passages. After deploying, ingest the existing documents again: upload each one again through the admin app, or run `backend/src/ingest.ts` for documents loaded from the command line. The same applies after changing the passage type rules.
 
 ---
 

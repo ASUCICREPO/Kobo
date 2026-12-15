@@ -10,6 +10,8 @@ This guide explains how to change the Kobo knowledge retrieval and admin system 
 - [Frontend Modifications](#frontend-modifications)
 - [Backend Modifications](#backend-modifications)
 - [Retrieval Settings](#retrieval-settings)
+  - [Changing the reranker model](#changing-the-reranker-model)
+  - [Changing the passage type rules](#changing-the-passage-type-rules)
 - [Adding a Document Tag](#adding-a-document-tag)
 - [Changing the Embedding Model](#changing-the-embedding-model)
 - [Database Modifications](#database-modifications)
@@ -27,6 +29,8 @@ This guide explains how to change the Kobo knowledge retrieval and admin system 
 | The pages in the app, or the side menu | `frontend/app/(authenticated)/` and `frontend/app/components/Sidebar.tsx` | Rebuild the web app |
 | How many results come back, or how strict the search is | `backend/src/config/config.ts`, and `backend/src/lambda-retrieve.ts` for the API's default count | Deploy the backend |
 | Chunk sizes | `backend/src/config/config.ts` | Deploy, then ingest the documents again |
+| Reranker settings or model | `backend/src/config/config.ts` and `RERANKER_MODEL_ARN` in `backend/lib/kobo-admin-stack.ts` | Deploy the backend |
+| Which chunks count as question passages | `backend/src/ingestion/passage-classifier.ts` | Deploy, then ingest the documents again |
 | Which files can be uploaded | `backend/lambda/get-upload-url/index.py` and the upload page | Deploy the backend, rebuild the web app |
 | The tags stored with each document | Several files, see [Adding a Document Tag](#adding-a-document-tag) | Deploy, then ingest again |
 | The embedding model | See [Changing the Embedding Model](#changing-the-embedding-model) | Deploy, then ingest again |
@@ -128,16 +132,31 @@ The retrieval behavior is controlled by constants at the top of this file. Both 
 |----------|---------|--------|------------------------|
 | `DEFAULT_MAX_RESULTS` | 10 | Passages returned by the command-line scripts when a request does not say (the API has its own default, see below) | No |
 | `DEFAULT_MAX_RESULTS_HARD_CAP` | 30 | The most a request can ask for | No |
-| `DEFAULT_MIN_SYSTEM_RESULTS` | 2 | System passages that are always returned, when the system tier has passages. They count toward `maxResults`. | No |
+| `DEFAULT_MIN_SYSTEM_RESULTS` | 2 | System passages that are always returned when a request sets `includeSystemGuidance: true`. They count toward `maxResults`. | No |
 | `DEFAULT_SYSTEM_SEARCH_TOP_K` | 10 | How many system passages are fetched before the floor is chosen | No |
-| `DEFAULT_MIN_RELEVANCE_THRESHOLD` | 0.3 | The minimum score for other passages | No |
+| `DEFAULT_MIN_RELEVANCE_THRESHOLD` | 0 | The minimum score for other passages | No |
+| `DEFAULT_RERANKER_ENABLED` | `true` | Whether requests with `passageType: "question"` are reranked with Amazon Rerank | No |
+| `DEFAULT_RERANKER_CANDIDATES` | 30 | How many sector candidates are fetched for reranking | No |
 | `DEFAULT_MIN_CHUNK_CHARS` | 200 | Pieces smaller than this are merged into a neighbour | Yes |
 | `DEFAULT_MAX_CHUNK_CHARS` | 2000 | Pieces larger than this are split | Yes |
 | `DEFAULT_CHUNK_OVERLAP_CHARS` | 200 | Overlap between split pieces | Yes |
 
-Edit the constant, then deploy the backend. The command-line scripts read the same file. The relevance threshold of 0.3 is a starting value. To tune it, run the review step on a set of queries, look at the scores, and change the value.
+Edit the constant, then deploy the backend. The command-line scripts read the same file. The relevance threshold is 0 because the passage type filter and the reranker act as the quality gates. If you raise it, check the effect with the evaluation scripts first, because a cutoff on embedding similarity can remove passages the reranker chose.
 
-There are no prompts to edit. The system does not call a text-generating model. It embeds text and searches.
+There are no prompts to edit. The system does not call a text-generating model. It embeds text, searches and reranks.
+
+### Changing the reranker model
+
+The reranker model is passed to the retrieve Lambda as the `RERANKER_MODEL_ARN` environment variable, set in `backend/lib/kobo-admin-stack.ts`. To use another Bedrock rerank model, change that ARN and the matching model ARN in the `bedrockPolicy` statement, then deploy. Check that the model is available in your region first. To turn reranking off, set `DEFAULT_RERANKER_ENABLED` to `false`. Requests with `passageType: "question"` then keep the filter but use the embedding ranking.
+
+### Changing the passage type rules
+
+Passage types are set at ingestion in `backend/src/ingestion/passage-classifier.ts`:
+
+- `OVERVIEW_ONLY_SOURCES` lists documents whose chunks are all `overview`, by their source name.
+- `QUESTION_PATTERNS` lists the heading patterns that mark a `question` chunk, such as `^G-` or `^(WS|HW)\d`.
+
+When you add a document with a new question-code style, add a pattern for it. Without one, its chunks are `overview` and are skipped by `passageType: "question"` requests. After changing the rules, ingest the affected documents again, because the type is stored with each passage.
 
 **Ingesting again.** After a change to the chunk sizes, the stored passages no longer match the new settings. Upload each document again under the same file name. That resets it to pending and starts a sync, which replaces its passages. If a document now produces fewer chunks than before, the extra old passages stay in the index until you delete the document. For documents loaded with the command-line script, run `backend/src/ingest.ts` again.
 
@@ -169,7 +188,7 @@ The embedding model must be the same for ingestion and for queries, and an S3 Ve
 2. **Settings.** In `backend/src/config/config.ts`, set `DEFAULT_EMBEDDING_PROVIDER` and `DEFAULT_EMBEDDING_DIMENSION`. The index name is built from these two values.
 3. **Stack.** In `backend/lib/kobo-admin-stack.ts`:
    - change `vectorIndexName` and the `dimension` of the index custom resource, and the distance metric if needed;
-   - change the model in the `bedrockPolicy` statement so the Lambdas may invoke the new model.
+   - change the embedding model in the `bedrockPolicy` statement so the Lambdas may invoke the new model. Keep the Amazon Rerank entry in the same statement.
 4. **Deploy** the backend. The new index is created. The old one is kept.
 5. **Ingest again.** Upload the documents again, or run the command-line ingestion, so that every passage is embedded with the new model.
 6. **Clean up** the old index when you no longer need it (see the Cleanup section of the [Deployment Guide](./deploymentGuide.md)).

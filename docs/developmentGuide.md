@@ -4,7 +4,7 @@ This guide covers local setup, the repository structure, the contribution workfl
 
 ## How the system fits together
 
-- **Search.** Kobo's form builder or AI agent sends `POST /retrieve` to the API. The retrieval Lambda embeds the query with Amazon Bedrock (Titan Text Embeddings V2) and runs a filtered search in Amazon S3 Vectors.
+- **Search.** Kobo's form builder or AI agent sends `POST /retrieve` to the API. The retrieval Lambda embeds the query with Amazon Bedrock (Titan Text Embeddings V2) and runs a filtered search in Amazon S3 Vectors. For question searches it also reranks the candidates with Amazon Rerank.
 - **Admin.** Kobo team admins use the admin web app, hosted on AWS Amplify, to upload, view and delete documents, change their settings and try queries on the Search page. Each upload starts a sync. Users sign in with Amazon Cognito. The app calls the API through Amazon API Gateway, which protects the routes with a Cognito authorizer. The admin Lambdas handle documents, sync and settings, and keep their data in Amazon DynamoDB.
 - **Upload.** The browser uploads files straight to the S3 documents bucket with a presigned URL.
 - **Ingestion.** Each upload starts a sync, which puts a job on an Amazon SQS queue. The ingestion Lambda reads the files from S3, splits them into chunks, embeds the chunks with Bedrock, stores the vectors in S3 Vectors and writes the sync status to DynamoDB.
@@ -18,6 +18,7 @@ This guide covers local setup, the repository structure, the contribution workfl
 | Retrieval and ingestion code | TypeScript, run locally with ts-node and deployed as Node.js 22 Lambdas |
 | Admin API handlers | Python 3.12 Lambdas |
 | Embeddings | Amazon Bedrock, Titan Text Embeddings V2 by default (`amazon.titan-embed-text-v2:0`, 1,024 dimensions). The model is a configuration setting. |
+| Reranking | Amazon Bedrock Rerank API with Amazon Rerank v1 (`amazon.rerank-v1:0`), called through `@aws-sdk/client-bedrock-agent-runtime` |
 | Vector store | Amazon S3 Vectors |
 | Data and queues | Amazon DynamoDB, Amazon S3, Amazon SQS |
 | Sign-in | Amazon Cognito user pool, with an API Gateway Cognito authorizer |
@@ -62,10 +63,11 @@ backend/
     config/                      Default settings and createConfig()
     embedding/                   Embedding provider interface, Bedrock implementation, in-memory stand-in
     vectorstore/                 Vector store interface, S3 Vectors implementation, index setup
-    ingestion/                   Manifest reader, chunking, ingestion script
-    retrieval/                   Input resolution, search, merge and ranking, retrieval function
+    ingestion/                   Manifest reader, chunking, passage type classifier, ingestion script
+    retrieval/                   Input resolution, search, reranker, merge and ranking, retrieval function
     review/                      Review step (runs a batch of queries and writes a CSV)
     ingest.ts, query.ts, review.ts           Command-line entry points
+    test-reranker-eval.ts                    Compares retrieval modes on the 104 evaluation queries
     lambda-ingest.ts, lambda-retrieve.ts     Lambda entry points
 frontend/
   app/(authenticated)/           Signed-in pages: documents, upload, search, settings
@@ -123,6 +125,7 @@ npx ts-node src/ingest.ts
 - `query.ts` runs one query and prints the result JSON.
 - `review.ts` runs a batch of queries from a CSV and writes the results to a CSV and a JSON file.
 - `ingest.ts` loads the documents listed in the manifest into the vector store. It changes AWS resources; see [Working with AWS safely](#working-with-aws-safely).
+- `test-reranker-eval.ts` runs the 104 evaluation queries in three modes (embedding only, passage type filter, and passage type filter with the reranker) and reports how many find the expected passage in each. It reads only, but every query calls Bedrock.
 
 The [README](../README.md) and [Retrieval note](./retrieval.md) list the options and environment variables.
 
@@ -216,7 +219,7 @@ These commands change AWS resources or cost money. Run them only against the int
 - `npx ts-node src/ingest.ts`, which creates the vector bucket and index if they are missing and writes vectors
 - Uploading or deleting documents in the admin app (an upload also starts a sync), which writes to S3, DynamoDB and the vector store
 - Any `aws s3` command that writes or deletes
-- `query.ts` and `review.ts` only read from the vector store, but each query calls Bedrock, which is billed per request
+- `query.ts`, `review.ts` and `test-reranker-eval.ts` only read from the vector store, but each query calls Bedrock, which is billed per request
 
 `npx cdk synth` and `aws sts get-caller-identity` read only. `npx cdk diff` reads the deployed stack and changes nothing.
 
