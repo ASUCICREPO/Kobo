@@ -302,7 +302,7 @@ These decisions are recorded in the stack, the project requirements or the desig
 
 **Decision:** Each chunk is classified at ingestion as `question` or `overview` with fixed rules based on heading patterns and source names. A request with `passageType: "question"` searches only question passages, fetches 30 candidates, and reranks them with Amazon Rerank before the results are capped. If no question passage matches, the search falls back to all passages and reports `fallbackUsed: true`.
 
-**Rationale:** Overview chunks, such as index tables, indicator definitions and section introductions, are similar in wording to the questions they describe, so they often ranked above the actual question. Filtering them out and reranking a larger pool puts question passages first. Rule-based classification is deterministic, free and easy to inspect.
+**Rationale:** Overview chunks, such as index tables, indicator definitions and section introductions, are similar in wording to the questions they describe, so they often ranked above the actual question. Filtering them out and reranking a larger pool puts question passages first. In the evaluation of 101 test cases, the expected passage was in the top 10 for 66% of cases with embedding search alone, 92% with the passage type filter, and 100% with the filter and the reranker (see [Project Closure](./projectClosure.md#feature-2a-question-passages-and-reranking)). Rule-based classification is deterministic, free and easy to inspect.
 
 **Alternatives considered:** Keeping only the embedding ranking, and classifying chunks with a language model at ingestion.
 

@@ -48,7 +48,7 @@ The solution delivers:
 
 - A retrieval API (`POST /retrieve`) and command-line scripts, built on Amazon Bedrock embeddings and Amazon S3 Vectors
 - A two-tier knowledge base: question-design guidance that callers can include, and sector knowledge that callers choose per request, with filters by sector, by survey setting and by passage type
-- Reranking of question passages with Amazon Rerank
+- Reranking of question passages with Amazon Rerank. With the passage type filter, this raised the share of test cases whose expected passage appears in the top 10 from 66% to 100%
 - An admin web app, hosted on AWS Amplify, where Kobo administrators upload, list and delete documents and try searches
 - A review step that runs a batch of test queries and writes the results to a CSV, and notes from ten evaluation runs of retrieval quality
 - Infrastructure defined with the AWS CDK, and a documentation set
@@ -235,6 +235,16 @@ Each document is saved with a sector, a survey setting (for example household, s
 ##### Feature 2a: Question passages and reranking
 
 At ingestion, each chunk is classified as a `question` (question wording and response options) or an `overview` (index tables, definitions, introductions and methodology rules), using fixed rules based on question codes in the headings. A request with `passageType: "question"` searches only question passages, fetches 30 candidates and reranks them with Amazon Rerank before keeping the best. If no question passage matches, it falls back to all passages and reports `fallbackUsed: true`. This stops overview chunks from ranking above the actual question. With these two quality gates in place, the minimum relevance score was set to 0.
+
+The improvement was measured on 105 test queries against a knowledge base of 15 documents and 581 passages. Four queries expect no result, which leaves 101 test cases. Each case is checked for whether its expected passage appears in the top 10 results, matched by the question code in the passage heading. The relevance threshold was 0 for all three runs.
+
+| Retrieval mode | Rank 1–2 | Rank 3–5 | Rank 6–10 | Not in top 10 | Found in top 10 |
+|---|---|---|---|---|---|
+| Embedding search only | 41 | 15 | 11 | 34 | 67 (66%) |
+| With the passage type filter | 58 | 23 | 12 | 8 | 93 (92%) |
+| With the filter and the reranker | 64 | 28 | 9 | 0 | 101 (100%) |
+
+With the filter and the reranker, 45 expected passages ranked first and 92 ranked in the top 5. All three runs used the same queries. Some of those queries were reworded during tuning, so the results show how the modes compare rather than how the system performs on new queries.
 
 ##### Feature 3: Document ingestion
 
