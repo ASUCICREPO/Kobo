@@ -1,6 +1,6 @@
 # Kobo: knowledge retrieval for the AI form builder
 
-A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus always-on question-design rules, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
+A retrieval component for KoboToolbox's AI form-builder agent. Given a query text, it returns the most relevant passages from a knowledge base of WASH questionnaires and guidance, plus question-design rules on request, as JSON. Built on Amazon S3 Vectors with Amazon Titan embeddings (Bedrock).
 
 The primary interface is `POST /retrieve` — a deployed API backed by AWS Lambda and S3 Vectors. The repository also includes an admin web app for managing documents, the AWS infrastructure as code, and command-line scripts for local testing. See the [Retrieval note](./docs/retrieval.md) for the retrieval design.
 
@@ -13,17 +13,18 @@ Kobo's form builder or AI agent sends a query to `POST /retrieve`. The retrieve 
 ## Features
 
 - A retrieval API that returns the most relevant passages for a query as JSON, with source, heading and score
-- A two-tier knowledge base: always-on question-design guidance (system tier), plus sector knowledge that callers choose per request
-- Filters by sector and by survey setting
+- A two-tier knowledge base: question-design guidance (system tier) that callers can include, plus sector knowledge that callers choose per request
+- Filters by sector, by survey setting and by passage type (question passages only, or all passages)
+- Reranking of question passages with Amazon Rerank
 - Deterministic ordering, so the same query against an unchanged knowledge base returns the same results
 - An admin web app with sign-in, document upload (sector or system tier), list, single and bulk delete, a search page and user settings
 - System-tier documents can be uploaded via the admin UI by selecting **Document Tier → System guidance** on the Upload page
 - Command-line scripts to ingest documents, run one query, and run a batch of queries into a review CSV
-- Configurable embedding model, chunk sizes, result limits and relevance threshold
+- Configurable embedding model, chunk sizes, result limits, relevance threshold and reranker settings
 - Infrastructure defined as code with the AWS CDK, checked with cdk-nag
 ## What the knowledge base contains
 
-- **System tier:** the Questionnaire Methodology Reference. It is always searched, and when system passages exist, the top 2 are always returned. System-tier documents can be uploaded two ways:
+- **System tier:** the Questionnaire Methodology Reference. It is searched only when a request sets `includeSystemGuidance: true`. Then the top 2 system passages are always returned. System-tier documents can be uploaded two ways:
   - **Via the admin UI:** on the Upload page, set **Document Tier** to **System guidance**. Sector and setting are fixed to `general` / `any` automatically.
   - **Via the command-line:** run `ingest.ts` with a `manifest.csv` row that has `folder=system`.
 - **Sector tier (`wash`):** JMP, MICS7, Sphere, WHO and related WASH questionnaires and guidance. Upload these through the admin web app using the default **Sector document** tier, or via `POST /documents`.
@@ -38,12 +39,14 @@ The source documents belong to Kobo and are **not in this repository**.
 |---|---|
 | `query` | Required. The question or topic text. Must not be empty. Maximum 2,000 characters. |
 | `sector` | Required. One sector name, for example `wash`. Normalised to lowercase. |
-| `settings` | Required. A non-empty list of survey settings, for example `["household"]`, `["school"]` or `["health-facility"]`. Maximum 5 entries, all must be strings, normalised to lowercase. Documents tagged `any` are always included. One entry runs one filtered search. Several entries run one search per setting and merge the results, which suits broad questions that span settings. The always-on system guidance is not filtered by setting. |
+| `settings` | Required. A non-empty list of survey settings, for example `["household"]`, `["school"]` or `["health-facility"]`. Maximum 5 entries, all must be strings, normalised to lowercase. Documents tagged `any` are always included. One entry runs one filtered search. Several entries run one search per setting and merge the results, which suits broad questions that span settings. System guidance is not filtered by setting. |
 | `maxResults` | Optional. Default 10, hard cap 30. Both are configurable (see "Changing the default result count"). |
+| `passageType` | Optional. `question` searches only question passages (question wording and response options) and reranks them. Any other value, or omitting it, searches all passages. See "How results are ranked". |
+| `includeSystemGuidance` | Optional. `true` also searches the system tier and returns its 2 best passages. Default `false`: only sector passages are returned. |
 
-The local `query` command and the review step call the retrieval function directly. It takes a list `enabledSectors` instead of `sector` (omitted means all sectors, an empty list means system guidance only), and `settings` is optional there.
+The local `query` command and the review step call the retrieval function directly. It takes a list `enabledSectors` instead of `sector` (omitted means all sectors, an empty list means no sector search), and `settings` is optional there.
 
-**Output:** an object with a `results` array, sorted from most to least relevant:
+**Output:** an object with a `results` array, sorted from most to least relevant. When `passageType` is `question` and no question passage matches, the search is repeated over all passages and the object also has `"fallbackUsed": true`:
 
 ```json
 {
@@ -70,12 +73,12 @@ The local `query` command and the review step call the retrieval function direct
 |---|---|
 | `id` | Stable passage ID: file ID plus a zero-padded position, for example `jmp-service-ladders:0015`. |
 | `text` | The passage itself. Response options, codes and skip logic stay inside it as a markdown table. |
-| `folder` | `system` (always-on guidance, taken from the Questionnaire Methodology Reference) or `sector`. |
+| `folder` | `system` (question-design guidance, taken from the Questionnaire Methodology Reference) or `sector`. |
 | `sector` | `system` or the sector name, for example `wash`. |
 | `docType` | `questionnaire`, `guidance`, `standards`, `reference` or `inspection`. |
 | `source` | Readable title of the source document. |
 | `heading` | The section the passage comes from. |
-| `score` | Similarity to the query: 1 minus the cosine distance. The range is -1 to 1, and in practice it is usually between 0 and 1. Higher is better. The 2 system-floor passages are returned even when they score below the relevance threshold. |
+| `score` | Similarity to the query: 1 minus the cosine distance. The range is -1 to 1, and in practice it is usually between 0 and 1. Higher is better. |
 | `setting` | The survey setting the document applies to, for example `household`, `school`, `health-facility`, `emergency`, `provider` or `any`. Empty if the manifest did not set it. |
 | `programme` | The programme or standard-setting body, for example JMP, MICS7, Sphere, WHO or SMOSS. Empty if not set. |
 | `topics` | Comma-separated subject topics, for example `water,sanitation,hygiene`. Empty if not set. |
@@ -84,20 +87,22 @@ The local `query` command and the review step call the retrieval function direct
 ## How results are ranked
 
 1. **Chunking (at ingestion).** Each document is split at markdown headings. Pieces over 2,000 characters are split at natural boundaries (blank line, line break, sentence end) with 200 characters of overlap, and pieces under 200 characters are merged into a neighbour. A heading is never stored alone.
-2. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
-3. **Two searches.** One over the system folder (always on), and one over the enabled sectors (skipped if none are enabled). The vector store returns the closest passages by cosine distance. If `settings` is given, the sector search is limited to those settings plus documents tagged `any`. With several settings, one sector search runs per setting and the results are merged; a passage found more than once keeps its best score.
-4. **Score.** Similarity = 1 − cosine distance.
-5. **System floor.** The 2 best system passages are always returned, even when they score low. They carry the question-design rules. They take 2 of the `maxResults` slots, not 2 extra. If the knowledge base has fewer than 2 system passages, only those are reserved. If it has none, for example on a fresh deployment, no slots are reserved and every slot can go to sector passages.
-6. **Threshold.** All other passages scoring below 0.3 are dropped. The threshold is provisional and will be tuned.
-7. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and the reserved system passages are kept.
+2. **Passage type (at ingestion).** Each chunk is tagged `question` or `overview`. A chunk is a `question` when its heading starts with a question code, such as `W1`, `G-S3`, `IH2`, `WS5` or a named Sphere standard. Everything else is `overview`, for example index tables, definitions and methodology rules. Six documents that contain no question-level headings are tagged `overview` throughout: the Questionnaire Methodology Reference, JMP Service Ladders, JMP Menstrual Health and Bathing Indicators 2025, MICS7 Water Quality Testing Form 2024, JMP SMOSS Global Indicators 2025 and JMP SMOSS Service Authority and Provider Surveys 2025.
+3. **Embedding.** The query is turned into a 1,024-number vector with Amazon Titan Text Embeddings V2. The passages were embedded the same way at ingestion.
+4. **Searches.** The sector search covers the requested sector. If `settings` is given, it is limited to those settings plus documents tagged `any`. With several settings, one sector search runs per setting and the results are merged; a passage found more than once keeps its best score. With `passageType: "question"`, the sector search is limited to question passages and fetches 30 candidates; if none match, it runs again over all passages and the response sets `fallbackUsed: true`. A second search over the system folder runs only when `includeSystemGuidance` is `true`.
+5. **Score.** Similarity = 1 − cosine distance.
+6. **Rerank.** With `passageType: "question"`, the 30 sector candidates are scored against the query by Amazon Rerank (`amazon.rerank-v1:0`), and the best `maxResults` are kept. If the rerank call fails, the candidates with the highest similarity are kept instead. Reranking does not run without `passageType: "question"`, or when the fallback search was used.
+7. **System floor.** When `includeSystemGuidance` is `true`, the 2 best system passages are always returned. They carry the question-design rules. They take 2 of the `maxResults` slots, not 2 extra. If the system tier has fewer than 2 passages, only those are reserved.
+8. **Threshold.** Passages scoring below the minimum relevance threshold are dropped. The threshold is 0, so in practice nothing is dropped. The passage type filter and the reranker do the quality filtering instead.
+9. **Sort and cap.** Everything is merged and sorted by score, highest first, with ties broken by `id`. If there are more than `maxResults` passages, the lowest-ranked are dropped first, and any reserved system passages are kept.
 
-Because the ranking is purely by embedding similarity, a bare keyword or a paraphrase can rank the right passage lower than expected. A reranker or keyword matching would improve this and is not included.
+The search is by embedding similarity only, so a bare keyword or a paraphrase can rank the right passage lower than expected. Keyword matching would improve this and is not included.
 
 ## Prerequisites
 
 - Node.js 20 or later (the web app in `frontend/` needs 20.9 or later) and npm
 - AWS CLI v2 
-- Bedrock access to `amazon.titan-embed-text-v2:0` and read access to S3 Vectors in `us-west-2`
+- Bedrock access to `amazon.titan-embed-text-v2:0` and `amazon.rerank-v1:0`, and read access to S3 Vectors, in `us-west-2`
 
 ## Setup
 
@@ -125,7 +130,7 @@ $env:KOBO_RAG_BUCKET = "<your-vector-bucket>"
 npx ts-node src/query.ts "how do I ask about the main source of drinking water"
 ```
 
-Options: `--sectors wash` (only that sector), `--sectors none` or `--system-only` (system guidance only), `--max N` (default 10, maximum 30). There is no option for `settings` in this command; to try it, use the review CSV below or call the API.
+Options: `--sectors wash` (only that sector), `--sectors none` or `--system-only` (no sector search), `--max N` (default 10, maximum 30). There is no option for `settings` in this command; to try it, use the review CSV below or call the API.
 
 Each result has the fields described above. Query text is never logged.
 
@@ -234,9 +239,9 @@ The retrieval function never writes the query text to logs. The system returns p
 This solution was built to meet KoboToolbox's requirements for its AI form builder, and it was tested with Kobo's WASH documents. It is provided as is, under the MIT License, with no warranty. Before you use it for your own use case, review the following:
 
 - **Your own content.** Kobo's source documents are not in this repository. You need your own documents, and the right to store them. Only Markdown (`.md`) and plain text (`.txt`) files are accepted, so convert other formats first.
-- **Kobo-specific choices.** The sectors, sources, settings, document types and topics on the Upload page are written for Kobo's humanitarian surveys (see the [Modification Guide](./docs/modificationGuide.md)). The system tier assumes one set of question-design guidance that should appear in every result.
-- **Retrieval quality.** The relevance threshold (0.3), chunk sizes and result counts were set for Kobo's documents, and the threshold is provisional. There is no reranker or keyword matching. Test with your own queries, for example with the review step, and tune the settings in `backend/src/config/config.ts`.
-- **Region and model.** The system uses Amazon Titan Text Embeddings V2 and Amazon S3 Vectors in `us-west-2`. Check that both are available in your region. Changing the embedding model needs a new vector index and a fresh ingestion.
+- **Kobo-specific choices.** The sectors, sources, settings, document types and topics on the Upload page are written for Kobo's humanitarian surveys (see the [Modification Guide](./docs/modificationGuide.md)). The system tier assumes one set of question-design guidance. The passage type classifier recognises the question codes and document names in Kobo's WASH documents (see `backend/src/ingestion/passage-classifier.ts`), so other documents may need new patterns.
+- **Retrieval quality.** The relevance threshold (0), the reranker settings, chunk sizes and result counts were set for Kobo's documents. There is no keyword matching. Test with your own queries, for example with the review step, and tune the settings in `backend/src/config/config.ts`.
+- **Region and model.** The system uses Amazon Titan Text Embeddings V2, Amazon Rerank and Amazon S3 Vectors in `us-west-2`. Check that all three are available in your region. Changing the embedding model needs a new vector index and a fresh ingestion.
 - **One copy per account and region.** The stack uses fixed resource names, and it sets the account-level API Gateway logging role for the region. See the [Deployment Guide](./docs/deploymentGuide.md).
 - **Data retention.** The documents bucket, the documents table and the vector store are kept when the stack is deleted. Plan how long to keep uploaded documents and how to delete them.
 - **Cost.** Every query and every ingested passage calls Amazon Bedrock, which is billed per request, and the other services are billed by use.
